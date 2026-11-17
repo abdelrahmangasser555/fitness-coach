@@ -1,0 +1,20 @@
+{
+  "collections": {
+    "ops": {
+      "fields": {
+        "o": { "type": "string", "required": true, "maxLength": 40 },
+        "e": { "type": "string", "required": true, "maxLength": 15200 }
+      },
+      "access": { "read": "public", "insert": "public", "update": "none", "delete": "owner" },
+      "rateLimit": "4000/hour/ip"
+    },
+    "blobs": {
+      "fields": {
+        "o": { "type": "string", "required": true, "maxLength": 40 },
+        "e": { "type": "string", "required": true, "maxLength": 15200 }
+      },
+      "access": { "read": "public", "insert": "public", "update": "none", "delete": "owner" },
+      "rateLimit": "20000/hour/ip"
+    }
+  }
+}

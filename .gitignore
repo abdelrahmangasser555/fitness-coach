@@ -1,0 +1,54 @@
+# Dependencies and build output
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Logs and OS
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+lerna-debug.log*
+.DS_Store
+Thumbs.db
+
+# Editors
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+*~
+
+# Playwright / test artifacts (keep screenshots/ — those are checked in)
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# Secrets — these live on the box, never in the repo.
+#   ~/.herenow/config.json          here.now API key
+#   ~/.herenow/credentials          here.now login
+#   ~/.fitness-coach/vapid.json     Web Push private key
+#   ~/.fitness-coach/deletion-key.json
+#   ~/.fitness-coach/config.json    default Sync ID + site slug
+.env
+.env.*
+!.env.example
+**/vapid.json
+**/deletion-key.json
+**/.herenow/credentials
+**/.herenow/config.json
+**/.fitness-coach/
+*.pem
+*.key
+!app/public/.herenow/data.json
+
+# Accidental local copies of box secrets
+credentials
+config.local.json

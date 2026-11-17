@@ -1,0 +1,165 @@
+import { useCallback, useEffect, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { Moon, Sun, RefreshCw, CloudOff } from 'lucide-react'
+import { store } from '@/lib/store'
+import { useStoreVersion } from '@/lib/hooks'
+import { toast, applyTheme, bindToast, getTheme, go, useProfile, useRoute } from '@/lib/app'
+import { bindSheets, type SheetState } from '@/lib/sheets'
+import { checkLocalReminders } from '@/lib/push'
+import { prettySyncId, validSyncId } from '@/lib/crypto'
+import { Toast } from '@/components/ui'
+import { Fx } from '@/components/fx'
+import { IcToday, IcFood, IcTrain, IcProgress, IcMore } from '@/components/icons'
+import { FoodSheet, BodyPhotoSheet, ScanSheet, WorkoutSheet, GymCheckinSheet } from '@/components/sheets'
+import Onboarding from '@/screens/Onboarding'
+import Today from '@/screens/Today'
+import Food from '@/screens/Food'
+import Train from '@/screens/Train'
+import Progress from '@/screens/Progress'
+import More from '@/screens/More'
+import GymMode from '@/screens/GymMode'
+import SnapReview from '@/screens/SnapReview'
+import Streaks from '@/screens/Streaks'
+import Together from '@/screens/Together'
+import { startTogether } from '@/lib/together'
+import { ensureMorning, refreshPatterns } from '@/lib/live'
+import { signOut, deleting } from '@/lib/account'
+import { cn } from '@/lib/utils'
+
+const NAV = [
+  { path: 'today', label: 'Today', Icon: IcToday, color: 'var(--move)' },
+  { path: 'food', label: 'Food', Icon: IcFood, color: 'var(--fuel)' },
+  { path: 'train', label: 'Train', Icon: IcTrain, color: 'var(--train)' },
+  { path: 'progress', label: 'Progress', Icon: IcProgress, color: 'var(--violet)' },
+  { path: 'more', label: 'More', Icon: IcMore, color: 'var(--gold)' },
+]
+const MORE_PATHS = ['more', 'budget', 'pantry', 'coach', 'settings', 'together']
+
+export default function App() {
+  const [sid, setSid] = useState<string | null>(() => localStorage.getItem('fc.sid'))
+  const [ready, setReady] = useState(false)
+  const [theme, setTheme] = useState(getTheme())
+  const [toastMsg, setToast] = useState<string | null>(null)
+  const [sheet, setSheet] = useState<SheetState>(null)
+  const [forceOnboard, setForceOnboard] = useState(false)
+  const route = useRoute()
+  useStoreVersion()
+  const profile = useProfile()
+  useEffect(() => { bindToast(setToast); bindSheets(setSheet) }, [])
+  useEffect(() => applyTheme(theme), [theme])
+
+  // #/join/FIT-XXXX-XXXX-XXXX deep link (works on first load and while open)
+  useEffect(() => {
+    const handle = () => {
+      const m = location.hash.match(/join\/([A-Za-z0-9-]+)/)
+      if (m && validSyncId(m[1])) { const s = prettySyncId(m[1]); localStorage.setItem('fc.sid', s); setSid(s); history.replaceState(null, '', location.pathname + '#/today'); window.dispatchEvent(new HashChangeEvent('hashchange')) }
+    }
+    handle(); window.addEventListener('hashchange', handle); return () => window.removeEventListener('hashchange', handle)
+  }, [])
+
+  const openSid = useCallback(async (s: string) => { localStorage.setItem('fc.sid', s); setSid(s); await store.open(s); setReady(true) }, [])
+  useEffect(() => {
+    if (!sid) { setReady(true); return }
+    let live = true
+    store.open(sid).then(() => { if (live) setReady(true); return store.sync() })
+    const t = setInterval(() => { if (document.visibilityState === 'visible') void store.sync() }, 30_000)
+    const v = () => { if (document.visibilityState === 'visible') void store.sync() }
+    document.addEventListener('visibilitychange', v)
+    return () => { live = false; clearInterval(t); document.removeEventListener('visibilitychange', v) }
+  }, [sid])
+  useEffect(() => {
+    const t = setInterval(() => { if (document.visibilityState === 'hidden') void checkLocalReminders(store.get('profile')) }, 60_000)
+    return () => clearInterval(t)
+  }, [])
+  useEffect(() => { window.scrollTo({ top: 0 }) }, [route.path])
+  // account deleted from another device: drop everything here too
+  const deleted = !!store.get('account:deleted')
+  useEffect(() => { if (deleted && !deleting) { sessionStorage.setItem('fc.deleted', '1'); void signOut() } }, [deleted])
+  useEffect(() => { if (sessionStorage.getItem('fc.deleted')) { sessionStorage.removeItem('fc.deleted'); setTimeout(() => toast('Account data deleted. Your Drive folder is removed within the hour.'), 600) } }, [])
+  // first open of the day starts at home; learned routine refreshes once a day
+  const synced = store.status.lastSync !== null
+  useEffect(() => {
+    if (!sid || !ready || !synced || !profile?.onboarded) return
+    const run = () => { void ensureMorning().then(() => refreshPatterns(store.get('profile'))) }
+    run(); startTogether(); const t = setInterval(run, 5 * 60_000); return () => clearInterval(t)
+  }, [sid, ready, synced, profile?.onboarded])
+  // handle action query params from notifications / shortcuts
+  useEffect(() => {
+    if (route.q.get('add') === '1') setSheet({ kind: 'food' })
+    if (route.q.get('photo') === '1') setSheet({ kind: 'photo' })
+    if (route.q.get('train') === '1') setSheet({ kind: 'gym' })
+  }, [route.path, route.q.toString()])
+
+  if (!ready) return <Splash />
+  const needsOnboarding = !sid || forceOnboard || (store.status.lastSync !== null || store.has() ? !profile?.onboarded : false)
+  if (sid && !store.has() && store.status.lastSync === null) return <Splash />
+  if (needsOnboarding) return (<><Onboarding key={sid ?? 'new'} sid={sid} onSid={openSid} onDone={() => { setForceOnboard(false); go('today') }} /><Toast msg={toastMsg} /></>)
+
+  const active = MORE_PATHS.includes(route.path) ? 'more' : ({ gym: 'train', streaks: 'today', snaps: 'progress' } as Record<string, string>)[route.path] ?? route.path
+  const Screen = ({ today: Today, food: Food, train: Train, progress: Progress, gym: GymMode, snaps: SnapReview, streaks: Streaks, together: Together } as Record<string, unknown>)[route.path] as React.ComponentType<any> ?? More
+  const st = store.status
+
+  return (
+    <div className="min-h-dvh md:flex">
+      {/* desktop side nav */}
+      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-border px-4 py-6 md:flex">
+        <div className="mb-8 flex items-center gap-3 px-2"><Fx name="app" size={38} /><div><div className="text-[15px] font-bold leading-tight">Fitness Coach</div><div className="text-[11.5px] text-muted-foreground">{profile?.name || 'Your plan'}</div></div></div>
+        <nav className="space-y-1">
+          {NAV.map(({ path, label, Icon, color }) => { const on = active === path; return (
+            <button key={path} onClick={() => go(path)} className={cn('flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[14.5px] font-medium transition', on ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:bg-secondary/60')}>
+              <span style={{ color: on ? color : undefined }}><Icon size={22} active={on} /></span>{label}
+            </button>) })}
+        </nav>
+        <div className="mt-auto space-y-2 px-2 text-[12px] text-muted-foreground">
+          <SyncDot />
+          <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} className="flex items-center gap-2 hover:text-foreground">{theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />} {theme === 'dark' ? 'Light' : 'Dark'} mode</button>
+        </div>
+      </aside>
+
+      <main className="relative min-w-0 flex-1">
+        {st.error && st.error !== 'Offline, will retry' && <div className="pointer-events-none fixed inset-x-0 top-[max(8px,env(safe-area-inset-top))] z-30 flex justify-center md:hidden"><span className="rounded-full bg-[var(--gold)]/20 px-3 py-1 text-[11.5px] text-[var(--gold)] backdrop-blur">{st.error}</span></div>}
+        <AnimatePresence mode="wait">
+          <motion.div key={route.path} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }} className="mx-auto max-w-3xl px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] pt-[max(14px,env(safe-area-inset-top))] md:px-8 md:pb-12 md:pt-6">
+            <Screen path={route.path} onRerunSetup={() => setForceOnboard(true)} onSignOut={() => void signOut()} />
+          </motion.div>
+        </AnimatePresence>
+      </main>
+
+      {/* mobile bottom nav */}
+      <nav className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(10px,env(safe-area-inset-bottom))] md:hidden">
+        <div className="glass mx-auto flex max-w-md items-stretch justify-between rounded-[26px] px-1.5 py-1.5 shadow-[0_10px_40px_rgba(0,0,0,0.35)] ring-1 ring-border">
+          {NAV.map(({ path, label, Icon, color }) => { const on = active === path; return (
+            <button key={path} onClick={() => go(path)} className="relative flex flex-1 flex-col items-center gap-0.5 rounded-[20px] py-1.5">
+              {on && <motion.span layoutId="navpill" className="absolute inset-0 rounded-[20px] bg-foreground/[0.07]" transition={{ type: 'spring', stiffness: 500, damping: 40 }} />}
+              <span className="relative transition-transform" style={{ color: on ? color : 'var(--muted-foreground)', transform: on ? 'translateY(-1px) scale(1.08)' : undefined }}><Icon size={24} active={on} /></span>
+              <span className={cn('relative text-[10.5px] font-semibold', on ? 'text-foreground' : 'text-muted-foreground')}>{label}</span>
+            </button>) })}
+        </div>
+      </nav>
+
+      <FoodSheet open={sheet?.kind === 'food'} onClose={() => setSheet(null)} date={sheet?.kind === 'food' ? sheet.date : undefined} edit={sheet?.kind === 'food' ? sheet.edit : undefined} />
+      <BodyPhotoSheet open={sheet?.kind === 'photo'} onClose={() => setSheet(null)} date={sheet?.kind === 'photo' ? sheet.date : undefined} />
+      <ScanSheet open={sheet?.kind === 'scan'} onClose={() => setSheet(null)} />
+      <WorkoutSheet open={sheet?.kind === 'workout'} onClose={() => setSheet(null)} session={sheet?.kind === 'workout' ? sheet.session : null} date={sheet?.kind === 'workout' ? sheet.date : undefined} />
+      <GymCheckinSheet open={sheet?.kind === 'gym'} onClose={() => setSheet(null)} session={sheet?.kind === 'gym' ? sheet.session : null} />
+      <Toast msg={toastMsg} />
+    </div>
+  )
+}
+
+function SyncDot({ compact }: { compact?: boolean }) {
+  useStoreVersion()
+  const s = store.status
+  const pending = store.outbox.length
+  const label = s.syncing ? 'Syncing…' : !s.online ? 'Offline' : pending ? `${pending} to sync` : s.lastSync ? 'Synced' : 'Connecting…'
+  return (
+    <button onClick={() => store.sync()} className="flex items-center gap-1.5 rounded-full px-2 py-1 text-[12px] text-muted-foreground hover:bg-secondary">
+      {!s.online ? <CloudOff size={14} /> : <RefreshCw size={13} className={cn(s.syncing && 'animate-spin')} />}
+      {!compact && label}
+      {compact && pending > 0 && <span className="num text-[11px]">{pending}</span>}
+    </button>
+  )
+}
+function Splash() {
+  return <div className="grid min-h-dvh place-items-center"><motion.div animate={{ scale: [1, 1.06, 1] }} transition={{ repeat: Infinity, duration: 1.6 }}><Fx name="app" size={84} /></motion.div></div>
+}

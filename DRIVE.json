@@ -1,0 +1,20 @@
+{
+  "root": {
+    "id": "1rqg4cOik9HyQQEZDzh4TAbZI0gyIyUJa",
+    "link": "https://drive.google.com/drive/folders/1rqg4cOik9HyQQEZDzh4TAbZI0gyIyUJa"
+  },
+  "layout": "Fitness Coach/<SyncID>/{Body Progress/<date>, Food, Body Scans, Gym Check-ins, Profile}",
+  "users": {
+    "FIT-BSES-SNT6-4HG7": {
+      "folder": "16OKitKaTXNveKJ2rn8huWbsDQ_DWln9e",
+      "bodyProgress": "1X-umrOVVgMEUFO58VQSc22A1BoEeglNm",
+      "food": "1IeSXiPAvDW5tcmrX2zCN_Pw9TY5pN1X3",
+      "bodyScans": "1enmhWW6-pJuVsETxG9TRZDK8fMDnA7Pg",
+      "gymCheckins": "1GL4jYEZgo126SnxSraO4RBn0LTLZdSL0",
+      "profile": "1JF7HlVkmf1WNCfq_8simbFiUISLlvlCq",
+      "dated": {
+        "bodyProgress_2026-11-17": "1fDy4thNn2_CLSVGLiARHVl3PVlAp6dm6"
+      }
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "Fitness Coach",
+  "short_name": "Coach",
+  "description": "Food, training and body progress planned around your busy life.",
+  "id": "./",
+  "start_url": "./#/today",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "categories": ["health", "fitness", "lifestyle"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Log food", "short_name": "Food", "url": "./#/food?add=1", "icons": [{ "src": "icons/n-food.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Body check-in", "short_name": "Photo", "url": "./#/progress?photo=1", "icons": [{ "src": "icons/n-photo-checkin.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Start workout", "short_name": "Train", "url": "./#/train", "icons": [{ "src": "icons/n-workout.png", "sizes": "192x192", "type": "image/png" }] }
+  ]
+}

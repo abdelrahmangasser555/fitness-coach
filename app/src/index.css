@@ -1,0 +1,135 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --radius: 1.1rem;
+  --background: #f2f2f7;
+  --foreground: #0b0b0f;
+  --card: #ffffff;
+  --card-2: #f7f7fa;
+  --card-foreground: #0b0b0f;
+  --popover: #ffffff;
+  --popover-foreground: #0b0b0f;
+  --primary: #0b0b0f;
+  --primary-foreground: #ffffff;
+  --secondary: #ececf1;
+  --secondary-foreground: #111;
+  --muted: #ececf1;
+  --muted-foreground: #6e6e78;
+  --accent: #ececf1;
+  --accent-foreground: #111;
+  --destructive: #ff3b30;
+  --border: rgba(0,0,0,0.08);
+  --input: rgba(0,0,0,0.1);
+  --ring: #8e8e93;
+  --move: #fa114f;
+  --move-2: #ff6a3d;
+  --fuel: #78d200;
+  --fuel-2: #b6ff3b;
+  --train: #00b8d4;
+  --train-2: #33e4ff;
+  --gold: #ff9f0a;
+  --violet: #8b5cf6;
+  --chart-1: #fa114f;
+  --chart-2: #78d200;
+  --chart-3: #00b8d4;
+  --chart-4: #ff9f0a;
+  --chart-5: #8b5cf6;
+  --nav: rgba(255,255,255,0.9);
+}
+.dark {
+  --background: #000000;
+  --foreground: #f5f5f7;
+  --card: #111113;
+  --card-2: #1a1a1d;
+  --card-foreground: #f5f5f7;
+  --popover: #1c1c1e;
+  --popover-foreground: #f5f5f7;
+  --primary: #f5f5f7;
+  --primary-foreground: #000;
+  --secondary: #1f1f22;
+  --secondary-foreground: #f5f5f7;
+  --muted: #1f1f22;
+  --muted-foreground: #8e8e95;
+  --accent: #232327;
+  --accent-foreground: #f5f5f7;
+  --border: rgba(255,255,255,0.08);
+  --input: rgba(255,255,255,0.12);
+  --ring: #636366;
+  --move: #ff2d55;
+  --move-2: #ff7a45;
+  --fuel: #a3ff12;
+  --fuel-2: #d4ff6b;
+  --train: #19e3ff;
+  --train-2: #7df2ff;
+  --nav: rgba(22,22,24,0.94);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-2: var(--card-2);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-move: var(--move);
+  --color-fuel: var(--fuel);
+  --color-train: var(--train);
+  --color-gold: var(--gold);
+  --color-violet: var(--violet);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --radius-sm: calc(var(--radius) - 8px);
+  --radius-md: calc(var(--radius) - 4px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", Roboto, system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, Menlo, monospace;
+}
+
+@layer base {
+  * { border-color: var(--border); -webkit-tap-highlight-color: transparent; }
+  /* Sideways scroll off WITHOUT turning <html>/<body> into scroll containers.
+     overflow-x:hidden on both made the page un-scrollable by touch/wheel on phones. */
+  html { background: var(--background); color: var(--foreground); overflow-x: hidden; overflow-y: auto; height: auto; -webkit-text-size-adjust: 100%; }
+  body { background: var(--background); color: var(--foreground); overflow-x: clip; overflow-y: visible; min-height: 100dvh; height: auto; font-family: var(--font-sans); -webkit-font-smoothing: antialiased; font-size: 15px; letter-spacing: -0.01em; overscroll-behavior-y: none; touch-action: manipulation; }
+  #root { min-height: 100dvh; }
+  button { cursor: pointer; }
+  input, textarea, select { font-size: 16px; }
+  ::selection { background: color-mix(in oklab, var(--move) 35%, transparent); }
+}
+
+* { scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--foreground) 18%, transparent) transparent; }
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-thumb { background: color-mix(in oklab, var(--foreground) 18%, transparent); border-radius: 99px; }
+*::-webkit-scrollbar-track { background: transparent; }
+
+.num { font-variant-numeric: tabular-nums; font-family: var(--font-display); letter-spacing: -0.02em; }
+.safe-b { padding-bottom: env(safe-area-inset-bottom); }
+.safe-t { padding-top: env(safe-area-inset-top); }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.glass { background: var(--nav); backdrop-filter: saturate(180%) blur(22px); -webkit-backdrop-filter: saturate(180%) blur(22px); }
+.text-grad-move { background: linear-gradient(90deg, var(--move), var(--move-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+@keyframes blink { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
+.blink { animation: blink 1.6s ease-in-out infinite; }
+@keyframes shimmer { 0% { background-position: -200% 0 } 100% { background-position: 200% 0 } }
+.shimmer { background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--foreground) 8%, transparent), transparent); background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }

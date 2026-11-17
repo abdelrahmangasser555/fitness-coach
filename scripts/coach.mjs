@@ -8,6 +8,7 @@ const cfg = fs.existsSync(path.join(HOME, 'config.json')) ? JSON.parse(fs.readFi
 const args = process.argv.slice(2)
 const flag = (n, d) => { const i = args.indexOf('--' + n); if (i < 0) return d; const v = args[i + 1]; args.splice(i, 2); return v }
 const bool = (n) => { const i = args.indexOf('--' + n); if (i < 0) return false; args.splice(i, 1); return true }
+const SID_ARG = args.includes('--sid') || !!process.env.FC_SID
 let SID = flag('sid', process.env.FC_SID || cfg.sid)
 const USER = flag('user') // owner-hash prefix printed by `tick` (so Sync IDs never appear in routine logs)
 const SIDS = flag('sids') // comma list overriding the user list for tick (testing with throwaway IDs)
@@ -277,7 +278,7 @@ const host = os.hostname().slice(0, 24)
 const cmd = args.shift()
 const NO_LOAD = ['new-id', 'pending-deletions', 'deletion-done', 'drive-folders', 'drive-set', 'tick', undefined]
 if (USER && !NO_LOAD.includes(cmd)) SID = await resolveUser(USER)
-const S = !NO_LOAD.includes(cmd) ? await load() : null
+const S = !NO_LOAD.includes(cmd) && !(cmd === 'exercises' && !SID_ARG && !USER) ? await load() : null
 switch (cmd) {
   case 'new-id': { const A = '23456789ABCDEFGHJKMNPQRSTVWXYZ'; const r = crypto.getRandomValues(new Uint8Array(12)); const c = Array.from(r, (b) => A[b % A.length]).join(''); console.log(`FIT-${c.slice(0, 4)}-${c.slice(4, 8)}-${c.slice(8)}`); break }
   case 'keys': out(Object.keys(S.state).filter((k) => S.state[k].v != null).sort()); break
@@ -325,7 +326,7 @@ switch (cmd) {
     out({ date, profile: p, day, eaten: sum, plan: val(S, `plan:${date}`) || null, pantry: val(S, 'pantry') || null, body: val(S, `body:${date}`) || null, scans: val(S, 'scans') || [], expenses: val(S, `exp:${date.slice(0, 7)}`) || [],
       location: { now: L.currentLoc(loc)?.state ?? null, events: loc?.events ?? [] }, patterns: { ready: pats.ready, observedDays: pats.observedDays, needed: pats.needed, today: pats.ready ? pats.weekdays[L.dow(date)] : null },
       streaks: brief(streaksOf(S, date)), unverified: unverifiedOf(S).map((x) => ({ id: x.id, type: x.type, date: x.date })), reminders: L.habitPlan(L.reminderPlan(p?.reminders || { photo: '08:00', workout: '15:30', meals: [] }, val(S, 'patterns'), date), val(S, 'coach:habits')),
-      training: { active: val(S, 'train:active') ?? null, sessions: sessionsOf(S, 7).map((x) => ({ id: x.id, date: x.date, place: x.place, title: x.title, minutes: x.minutes, status: x.endedAt ? T.sessionV(x) : 'active', ...T.sessionStats(x) })) },
+      training: { active: val(S, 'train:active') ?? null, customExercises: (val(S, T.TK.custom) || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind })), sessions: sessionsOf(S, 7).map((x) => ({ id: x.id, date: x.date, place: x.place, title: x.title, minutes: x.minutes, status: x.endedAt ? T.sessionV(x) : 'active', ...T.sessionStats(x) })) },
       together: togetherBrief(await togetherOf(S)), engagement: engagementOf(S, 7), lastRun: val(S, 'coach:lastRun') ?? null, deleted: !!val(S, 'account:deleted') }); break
   }
   case 'push': { const subs = Object.keys(S.state).filter((k) => k.startsWith('push:') && S.state[k].v).map((k) => [k, S.state[k].v]); out(await webpush(subs, { title: args[0], body: args[1], url: flag('url', '#/today'), icon: flag('icon', 'icons/n-today.png') })); break }
@@ -409,6 +410,21 @@ switch (cmd) {
     out({ done: id, sid }); break
   }
   case 'together': { out(await togetherOf(S)); break }
+  case 'exercises': {
+    // catalog (220+) + the user's own exercises (ex:custom); --q text, --cat legs|…|mine, --custom (only own), --full (cues + video)
+    const custom = S ? val(S, T.TK.custom) || [] : []; const own = custom.map(T.customToExercise)
+    let list = bool('custom') ? own : [...own, ...T.EX_LIST]; const q = flag('q', ''), cat = flag('cat')
+    list = T.searchEx(list, q, cat === 'mine' ? undefined : cat); if (cat === 'mine') list = list.filter((e) => e.custom)
+    const full = bool('full'); const row = (e) => ({ id: e.id, name: e.name, kind: e.kind, cat: e.cat ?? null, equip: e.equip ?? null, target: `${e.sets}x${e.reps ?? (e.sec ? e.sec + 's' : e.min ? e.min + 'm' : '')}`, ...(e.custom ? { custom: true } : {}), ...(full ? { rest: e.rest, cue: e.cue, video: T.yt(e.video, e.name) } : {}) })
+    out({ total: T.EX_LIST.length + own.length, custom: own.length, cats: T.CATS.map((c) => c.id), count: list.length, exercises: list.slice(0, +flag('limit', full ? 40 : 300)).map(row) }); break
+  }
+  case 'exercise-add': { // upsert a custom exercise: {name, kind: reps|weighted|time|cardio, sets, reps|sec|min, rest?, cat?, video?, icon?, cue?, id?}
+    const x = readJson(args[0]); if (!x.name || !['reps', 'weighted', 'time', 'cardio'].includes(x.kind)) throw new Error('need name and kind (reps|weighted|time|cardio)')
+    const list = val(S, T.TK.custom) || []; const id = x.id || 'c-' + uid(); const prev = list.find((c) => c.id === id)
+    const c = { rest: 60, sets: 3, ...prev, ...x, id, createdAt: prev?.createdAt || new Date().toISOString() }
+    out({ id, record: await put(T.TK.custom, [...list.filter((e) => e.id !== id), c]) }); break
+  }
+  case 'exercise-del': { const list = val(S, T.TK.custom) || []; if (!list.some((c) => c.id === args[0])) throw new Error('no such custom exercise'); out({ record: await put(T.TK.custom, list.filter((c) => c.id !== args[0])) }); break }
   case 'sessions': { const xs = sessionsOf(S, +(args[0] || 14)); out({ count: xs.length, active: val(S, 'train:active') ?? null, sessions: bool('full') ? xs.map(sessionBrief) : xs.map((x) => { const b = sessionBrief(x); delete b.exercises; return b }) }); break }
   case 'session': { const x = val(S, args[0].startsWith('session:') ? args[0] : `session:${args[0]}`); if (!x) throw new Error('no such session'); out(sessionBrief(x)); break }
   case 'remove-photo': {
@@ -485,5 +501,5 @@ switch (cmd) {
     break
   }
   default:
-    console.log(`Usage: node coach.mjs <cmd> [--sid FIT-…]\n  keys | dump | get <key> | put <key> <json|@file> | del <key>\n  pending | export-blob <id> <out.jpg> [--thumb] | import-image <file> --kind body|food|scan --date YYYY-MM-DD [--pose front] [--drive-id ID --drive-link URL]\n  mark-drive <blobId> <driveFileId> <link> | meal-update <date> <mealId> <json>\n  note <title> <body> [--kind tip|plan|win|warn] | plan <date> <json|@file> | profile-patch <json>\n  summary [--date] | push <title> <body> [--url #/x] | remind [--dry] | compact [--dry] | gc-blobs [--dry] | purge --yes | new-id\n  unverified [--days 21] | verify <mealId|gymId|snap:DATE> [json] | location-log [days] | patterns [--save] | streaks\n  drive-folders | drive-set <json> | pending-deletions [--purge] | deletion-done <recordId>\n  together | sessions [days] [--full] | session <id> | remove-photo <mealId|gymId|session:id|snap:DATE> [blobId] [--reason R] [--reject]\n  tip "<text>" [--title T] [--url #/x] [--now] | engagement [days] | habits [--save]\n  tick [--peek] [--sids A,B] | tick --mark <user…>   (any command: --user <8-char id from tick> instead of --sid)`)
+    console.log(`Usage: node coach.mjs <cmd> [--sid FIT-…]\n  keys | dump | get <key> | put <key> <json|@file> | del <key>\n  pending | export-blob <id> <out.jpg> [--thumb] | import-image <file> --kind body|food|scan --date YYYY-MM-DD [--pose front] [--drive-id ID --drive-link URL]\n  mark-drive <blobId> <driveFileId> <link> | meal-update <date> <mealId> <json>\n  note <title> <body> [--kind tip|plan|win|warn] | plan <date> <json|@file> | profile-patch <json>\n  summary [--date] | push <title> <body> [--url #/x] | remind [--dry] | compact [--dry] | gc-blobs [--dry] | purge --yes | new-id\n  unverified [--days 21] | verify <mealId|gymId|snap:DATE> [json] | location-log [days] | patterns [--save] | streaks\n  drive-folders | drive-set <json> | pending-deletions [--purge] | deletion-done <recordId>\n  together | exercises [--q text] [--cat legs|mine] [--custom] [--full] | exercise-add <json> | exercise-del <c-id>\n  sessions [days] [--full] | session <id> | remove-photo <mealId|gymId|session:id|snap:DATE> [blobId] [--reason R] [--reject]\n  tip "<text>" [--title T] [--url #/x] [--now] | engagement [days] | habits [--save]\n  tick [--peek] [--sids A,B] | tick --mark <user…>   (any command: --user <8-char id from tick> instead of --sid)`)
 }

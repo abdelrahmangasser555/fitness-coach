@@ -1,3 +1,4 @@
+import { useState } from 'react'
 // Train: training records only, grouped by day. Tap a session for its details (#/train?s=<id>) or a day (#/train?d=<date>).
 import { ChevronLeft, ChevronRight, Dumbbell } from 'lucide-react'
 import { motion } from 'framer-motion'
@@ -7,6 +8,7 @@ import { Fx, type FxName } from '@/components/fx'
 import { Thumb } from '@/components/sheets'
 import { VBadge } from '@/components/badges'
 import { ExArt } from '@/components/training'
+import { ExerciseLibrary } from '@/components/exercise-library'
 import { store } from '@/lib/store'
 import { useStoreVersion } from '@/lib/hooks'
 import { go, getDay, useRoute, useToday } from '@/lib/app'
@@ -33,6 +35,7 @@ export default function Train() {
   useStoreVersion()
   const t = useToday()
   const r = useRoute()
+  const [lib, setLib] = useState(false)
   const sessions = allSessions()
   const sid = r.q.get('s'); const dsel = r.q.get('d')
   if (sid) { const s = store.get<TrainingSession>(K.session(sid)); return s ? <SessionDetail s={s} /> : <Back label="Session not found" /> }
@@ -47,8 +50,9 @@ export default function Train() {
     <div>
       <div className="mt-3 flex items-end justify-between">
         <h1 className="text-[30px] font-bold tracking-tight">Train</h1>
-        <Button size="sm" variant="train" onClick={() => openSheet({ kind: 'train' })}><Fx name="train" size={20} />Start</Button>
+        <div className="flex gap-2"><Button size="sm" variant="secondary" onClick={() => setLib(true)} data-open-library><Fx name="workout" size={20} />Library</Button><Button size="sm" variant="train" onClick={() => openSheet({ kind: 'train' })}><Fx name="train" size={20} />Start</Button></div>
       </div>
+      <ExerciseLibrary open={lib} onClose={() => setLib(false)} />
       <div className="mt-3 grid grid-cols-3 gap-2">
         <Card className="p-3"><div className="text-[11.5px] text-muted-foreground">This week</div><div className="num text-[24px] font-bold text-[var(--train)]">{week.length}<span className="text-[13px] text-muted-foreground"> sessions</span></div></Card>
         <Card className="p-3"><div className="text-[11.5px] text-muted-foreground">Minutes</div><div className="num text-[24px] font-bold">{weekMin}</div></Card>

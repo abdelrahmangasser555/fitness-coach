@@ -87,7 +87,7 @@ export function Sheet({ open, onClose, title, children, tall }: { open: boolean;
             <div className="mx-auto mt-2.5 h-1.5 w-10 shrink-0 rounded-full bg-foreground/20 md:hidden" />
             <div className="flex shrink-0 items-center justify-between px-5 pb-1 pt-3">
               <div className="text-[17px] font-semibold">{title}</div>
-              <button onClick={onClose} className="grid h-8 w-8 place-items-center rounded-full bg-secondary text-muted-foreground"><X size={16} /></button>
+              <button aria-label="Close" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-full bg-secondary text-muted-foreground"><X size={16} /></button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-2 [-webkit-overflow-scrolling:touch] [touch-action:pan-y]" onPointerDownCapture={(e) => e.stopPropagation()}>{children}</div>
           </motion.div>

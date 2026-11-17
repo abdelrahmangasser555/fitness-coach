@@ -1,16 +1,17 @@
 // Locked training mode. While `train:active` is set, the whole app is this screen: only Add food, Take a snap and Finish.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Check, Eye, Minus, Plus, Play, Loader2, SkipForward, Timer, Camera, PenLine } from 'lucide-react'
+import { Check, Eye, Minus, Plus, Play, Loader2, SkipForward, Timer, Camera, PenLine, Trash2 } from 'lucide-react'
 import { Button, Chip, Sheet, Textarea } from '@/components/ui'
 import { Fx, type FxName } from '@/components/fx'
 import { FoodSheet, Thumb } from '@/components/sheets'
-import { ExArt, VideoSheet } from '@/components/training'
+import { ExArt, VideoSheet, useCustomEx } from '@/components/training'
+import { ExerciseLibrary } from '@/components/exercise-library'
 import { useKey, saveImage } from '@/lib/hooks'
 import { store } from '@/lib/store'
 import { go, toast, updateDay } from '@/lib/app'
 import { K, type FoodEntry, type WorkoutLog, type GymCheckin } from '@/lib/model'
-import { EXERCISES, sessionStats, workoutById, type ActiveTraining, type ExLog, type SetLog, type TrainingSession } from '@/lib/training'
+import { exById, exLog, sessionStats, workoutById, type ActiveTraining, type ExLog, type Exercise, type SetLog, type TrainingSession } from '@/lib/training'
 import { cn } from '@/lib/utils'
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s) % 60).padStart(2, '0')}`
@@ -41,6 +42,10 @@ export default function Training() {
   const [busy, setBusy] = useState(false)
   const [snapBusy, setSnapBusy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  const custom = useCustomEx()
+  const [lib, setLib] = useState(false)
+  const autoLib = useRef(false)
+  useEffect(() => { if (s && !s.exercises.length && !autoLib.current) { autoLib.current = true; setLib(true) } }, [s])
   const w = s ? workoutById(s.workout) : undefined
   const stats = useMemo(() => (s ? sessionStats(s) : null), [s])
 
@@ -50,8 +55,8 @@ export default function Training() {
 
   if (!active) return null
   if (!s) return <div className="fixed inset-0 z-40 grid place-items-center bg-background"><Loader2 className="animate-spin text-muted-foreground" /></div>
-  const idx = cur ?? Math.max(0, s.exercises.findIndex((e) => !e.done))
-  const e = s.exercises[idx]; const def = EXERCISES[e.id]
+  const idx = Math.min(cur ?? Math.max(0, s.exercises.findIndex((e) => !e.done)), Math.max(0, s.exercises.length - 1))
+  const e = s.exercises[idx] as ExLog | undefined; const def = e ? exById(e.id, custom, e)! : undefined
   const el = Math.floor((now - new Date(s.startedAt).getTime()) / 1000)
   const pct = stats!.setsTotal ? stats!.setsDone / stats!.setsTotal : 0
 
@@ -63,13 +68,18 @@ export default function Training() {
     patchEx(i, () => ({ ...x, sets, done: allDone }), allDone && !x.done)
     if (justDone) {
       navigator.vibrate?.(30)
-      const d = EXERCISES[x.id]
+      const d = exById(x.id, custom, x)!
       if (allDone) { toast(`${x.name} done ✓`); const next = s!.exercises.findIndex((y, j) => j !== i && !y.done); if (next >= 0) setTimeout(() => setCur(next), 450); if (d.rest) setRest({ until: Date.now() + d.rest * 1000, total: d.rest }) }
       else if (d.rest && !fromTimer) setRest({ until: Date.now() + d.rest * 1000, total: d.rest })
       else if (d.rest) setRest({ until: Date.now() + d.rest * 1000, total: d.rest })
     }
   }
   function toggleEx(i: number) { const x = s!.exercises[i]; const done = !x.done; patchEx(i, () => ({ ...x, done, sets: x.sets.map((y) => ({ ...y, done })) }), true); if (done) { toast(`${x.name} done ✓`); const next = s!.exercises.findIndex((y, j) => j !== i && !y.done); if (next >= 0) setTimeout(() => setCur(next), 350) } }
+  function addEx(ex: Exercise) { const n = { ...s!, exercises: [...s!.exercises, exLog(ex)] }; save(n, s!.exercises.length === 0); if (!s!.exercises.length) setCur(0) }
+  function removeEx(i: number) {
+    const x = s!.exercises[i]; if (x.sets.some((y) => y.done) && !confirm(`Remove ${x.name}? Its ticked sets will be dropped.`)) return
+    save({ ...s!, exercises: s!.exercises.filter((_, j) => j !== i) }, true); setCur(Math.max(0, i - 1)); toast(`${x.name} removed`)
+  }
   function addSet(i: number) { const x = s!.exercises[i]; const last = x.sets[x.sets.length - 1] ?? {}; patchEx(i, () => ({ ...x, done: false, sets: [...x.sets, { ...last, done: false }] })) }
 
   async function snap(f: File | undefined) {
@@ -137,9 +147,16 @@ export default function Training() {
               {x.done && <span className="absolute right-1 top-1 grid h-4.5 w-4.5 place-items-center rounded-full bg-[var(--fuel)] text-black"><Check size={11} strokeWidth={3.5} /></span>}
             </button>
           ))}
+          <button onClick={() => setLib(true)} data-add-exercise className="flex w-[68px] shrink-0 flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-[var(--train)]/50 text-[var(--train)]"><Plus size={22} strokeWidth={3} /><span className="text-[9.5px] font-bold">Add</span></button>
         </div>
 
         {/* current exercise */}
+        {!e || !def ? (
+          <button onClick={() => setLib(true)} className="mt-2 flex w-full flex-col items-center gap-2 rounded-[28px] bg-gradient-to-b from-[var(--train)]/18 to-card px-4 py-8 text-center ring-1 ring-border">
+            <Fx name="train" size={96} /><div className="text-[20px] font-extrabold">Build your session</div><div className="text-[13px] text-muted-foreground">Pick exercises from the library or create your own. Add more any time.</div>
+            <span className="mt-2 flex items-center gap-1.5 rounded-full bg-[var(--train)] px-4 py-2 text-[14px] font-bold text-black"><Plus size={16} strokeWidth={3} />Add exercises</span>
+          </button>
+        ) : (<>
         <AnimatePresence mode="wait">
           <motion.div key={idx} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.18 }}
             className="relative mt-1 overflow-hidden rounded-[28px] bg-gradient-to-b from-[var(--train)]/18 via-card to-card p-4 ring-1 ring-border">
@@ -156,7 +173,10 @@ export default function Training() {
             <div className="mt-4 space-y-2">
               {e.sets.map((x, k) => <SetRow key={k} n={k + 1} kind={e.kind} x={x} holding={hold?.e === idx && hold.k === k ? Math.ceil((hold.until - now) / 1000) : null}
                 onChange={(p) => setSet(idx, k, p)} onHold={() => setHold({ e: idx, k, until: Date.now() + (x.sec ?? def.sec ?? 30) * 1000 })} />)}
-              <button onClick={() => addSet(idx)} className="flex w-full items-center justify-center gap-1.5 rounded-2xl py-2 text-[13px] font-semibold text-muted-foreground"><Plus size={15} /> Add a set</button>
+              <div className="flex gap-2">
+                <button onClick={() => addSet(idx)} className="flex flex-1 items-center justify-center gap-1.5 rounded-2xl py-2 text-[13px] font-semibold text-muted-foreground"><Plus size={15} /> Add a set</button>
+                <button onClick={() => removeEx(idx)} data-remove-ex className="flex items-center justify-center gap-1.5 rounded-2xl px-3 py-2 text-[13px] font-semibold text-muted-foreground"><Trash2 size={14} /> Remove</button>
+              </div>
             </div>
           </motion.div>
         </AnimatePresence>
@@ -164,7 +184,9 @@ export default function Training() {
         {(() => { const n = s.exercises.findIndex((x, j) => j > idx && !x.done); const nx = n >= 0 ? s.exercises[n] : s.exercises.find((x, j) => j !== idx && !x.done); return nx ? (
           <button onClick={() => setCur(s.exercises.indexOf(nx))} className="mt-3 flex w-full items-center gap-3 rounded-[22px] bg-card p-3 text-left ring-1 ring-border">
             <ExArt id={nx.id} size={52} className="drop-shadow-none" /><div className="min-w-0 flex-1"><div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Next up</div><div className="truncate font-bold">{nx.name}</div></div><span className="text-[12px] text-muted-foreground">{nx.sets.length} sets</span>
-          </button>) : <div className="mt-3 flex items-center gap-3 rounded-[22px] bg-[var(--fuel)]/12 p-3 text-[14px] font-semibold"><Fx name="medal" size={40} />Every move done. Tap Finish when you’re ready.</div> })()}
+          </button>) : <div className="mt-3 flex items-center gap-3 rounded-[22px] bg-[var(--fuel)]/12 p-3 text-[14px] font-semibold"><Fx name="medal" size={40} />Every move done. Add another or tap Finish.</div> })()}
+        <button onClick={() => setLib(true)} className="mt-2 flex w-full items-center justify-center gap-2 rounded-[22px] py-3 text-[14px] font-semibold text-[var(--train)] ring-1 ring-[var(--train)]/40"><Plus size={17} strokeWidth={3} />Add exercise</button>
+        </>)}
       </div>
 
       {/* rest timer */}
@@ -189,7 +211,8 @@ export default function Training() {
         </div>
       </div>
 
-      <VideoSheet ex={video ? EXERCISES[video] : null} onClose={() => setVideo(null)} />
+      <VideoSheet ex={video ? exById(video, custom, s.exercises.find((x) => x.id === video)) ?? null : null} onClose={() => setVideo(null)} />
+      <ExerciseLibrary open={lib} onClose={() => setLib(false)} onPick={addEx} picked={s.exercises.map((x) => x.id)} place={s.place} />
       <FoodSheet open={food} onClose={() => setFood(false)} date={s.date} session={s.id} onSaved={onFood} />
       <Sheet open={finish} onClose={() => setFinish(false)} title={<span className="flex items-center gap-2"><Fx name="medal" size={28} />Finish {s.title}</span>}>
         <div className="grid grid-cols-3 gap-2">

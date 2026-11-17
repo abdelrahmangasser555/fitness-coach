@@ -20,3 +20,4 @@ export function Fx({ name, size = 44, className, style }: { name: FxName; size?:
       className={cn('shrink-0 select-none', size < 28 ? 'drop-shadow-[0_2px_3px_rgba(0,0,0,0.25)]' : 'drop-shadow-[0_5px_8px_rgba(0,0,0,0.28)]', className)} style={{ width: size, height: size, ...style }} />
   )
 }
+export const FX_NAMES = Object.keys(FILE) as FxName[]

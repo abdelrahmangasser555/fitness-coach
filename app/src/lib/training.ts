@@ -1,11 +1,18 @@
 // Training catalogue + session model. Pure and import-free so `node scripts/coach.mjs` can import it directly
 // (Node strips the types). Exercise illustrations live in app/src/assets/ex/ex-<id>.webp and ex-f-<id>.webp.
 
+import { parseRows, VIDEOS, CATS, EQUIP, type Cat, type Equip } from './catalog.ts'
+import { VIDEOS_AUTO } from './videos-auto.ts'
+export { CATS, EQUIP }
+export type { Cat, Equip }
+
 export type Place = 'inside' | 'gym'
 /** reps: bodyweight reps per set · weighted: kg + reps per set · time: seconds held per set · cardio: minutes (+ km) */
 export type ExKind = 'reps' | 'weighted' | 'time' | 'cardio'
-export interface Video { id: string; channel: string }
-export interface Exercise { id: string; name: string; kind: ExKind; sets: number; reps?: number; sec?: number; min?: number; rest: number; cue: string; video: Video }
+export interface Video { id?: string; channel?: string; url?: string }
+export interface Exercise { id: string; name: string; kind: ExKind; cat?: Cat; equip?: Equip; sets: number; reps?: number; sec?: number; min?: number; rest: number; cue: string; video: Video; custom?: boolean; icon?: string }
+/** A user-made exercise, saved under `ex:custom` and offered in every later session. */
+export interface CustomExercise { id: string; name: string; kind: ExKind; cat?: Cat; video?: string; icon?: string; sets: number; reps?: number; sec?: number; min?: number; rest: number; cue?: string; createdAt: string }
 export interface Workout { id: string; place: Place; title: string; sub: string; icon: string; minutes: number; kcal: number; items: string[] }
 
 export interface SetLog { reps?: number; kg?: number; sec?: number; min?: number; km?: number; done?: boolean }
@@ -20,54 +27,32 @@ export interface TrainingSession {
 }
 export interface ActiveTraining { id: string; startedAt: string; date: string }
 
-export const TK = { session: (id: string) => `session:${id}`, active: 'train:active' }
-export const yt = (v: Video) => `https://www.youtube.com/watch?v=${v.id}`
+export const TK = { session: (id: string) => `session:${id}`, active: 'train:active', custom: 'ex:custom' }
+export const ytSearch = (name: string) => `https://www.youtube.com/results?search_query=${encodeURIComponent(`how to do ${name} exercise`)}`
+export const ytId = (url?: string) => url?.match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([\w-]{11})/)?.[1]
+export const yt = (v: Video, name = '') => (v.id ? `https://www.youtube.com/watch?v=${v.id}` : v.url || ytSearch(name))
 
-const E = (id: string, name: string, kind: ExKind, sets: number, t: { reps?: number; sec?: number; min?: number }, rest: number, cue: string, vid: string, channel: string): Exercise =>
-  ({ id, name, kind, sets, ...t, rest, cue, video: { id: vid, channel } })
-
-export const EXERCISES: Record<string, Exercise> = Object.fromEntries([
-  // ---- inside (no equipment) ----
-  E('pushup', 'Push-ups', 'reps', 3, { reps: 12 }, 60, 'Hands under shoulders, body in one straight line, chest to a fist from the floor.', 'IODxDxX7oi4', 'Calisthenicmovement'),
-  E('pike-pushup', 'Pike push-ups', 'reps', 3, { reps: 8 }, 75, 'Hips high, head travels between the hands, press back up through the shoulders.', 'fXgou2W10ok', 'The Bodyweight Process'),
-  E('chair-dip', 'Chair dips', 'reps', 3, { reps: 12 }, 60, 'Shoulders down and back, elbows point behind you, lower to 90°.', '0326dy_-CzM', 'LIVESTRONG'),
-  E('plank', 'Plank', 'time', 3, { sec: 40 }, 45, 'Elbows under shoulders, squeeze glutes, ribs down. Breathe.', 'A2b2EmIg0dA', 'E3 Rehab'),
-  E('dead-bug', 'Dead bug', 'reps', 3, { reps: 10 }, 45, 'Lower back glued to the floor, opposite arm and leg reach slowly.', 'GbSC02oU3To', 'Hinge Health'),
-  E('bicycle-crunch', 'Bicycle crunches', 'reps', 3, { reps: 20 }, 45, 'Slow twist, elbow towards the opposite knee, other leg long.', 'HWX93vAoLvw', 'Hinge Health'),
-  E('leg-raise', 'Lying leg raises', 'reps', 3, { reps: 12 }, 45, 'Hands by your hips, lower the legs slowly, stop before the back arches.', 'Zr-PtqcpeWM', 'Nuffield Health'),
-  E('mountain-climber', 'Mountain climbers', 'time', 3, { sec: 30 }, 40, 'Strong plank, drive the knees fast without bouncing the hips.', 'cnyTQDSE884', 'Well+Good'),
-  E('air-squat', 'Air squats', 'reps', 3, { reps: 20 }, 60, 'Feet shoulder-width, sit back and down, knees track the toes, chest proud.', '8uoaYwS6iFM', 'IU Health'),
-  E('reverse-lunge', 'Reverse lunges', 'reps', 3, { reps: 10 }, 60, 'Step back, both knees to 90°, push through the front heel. Reps per leg.', 'Ry-wqegeKlE', 'Dr. Carl Baird'),
-  E('glute-bridge', 'Glute bridge', 'reps', 3, { reps: 15 }, 45, 'Drive through the heels, squeeze at the top for a second, ribs down.', 'PhTDzR0TpZs', 'Hinge Health'),
-  E('wall-sit', 'Wall sit', 'time', 3, { sec: 45 }, 60, 'Back flat on the wall, thighs parallel to the floor, knees over ankles.', 'JaZNYM3zAP0', 'Well+Good'),
-  E('burpee', 'Burpees', 'reps', 3, { reps: 10 }, 75, 'Hands down, jump back to plank, chest down, jump in and up. Smooth, not sloppy.', 'qLBImHhCXSw', 'Well+Good'),
-  E('jumping-jack', 'Jumping jacks', 'time', 3, { sec: 45 }, 30, 'Light on the balls of the feet, arms all the way overhead.', 'uLVt6u15L98', 'NASM'),
-  E('high-knees', 'High knees', 'time', 3, { sec: 30 }, 40, 'Knees to hip height, pump the arms, stay tall.', 'sTvekaq6vOU', 'PureGym'),
-  E('worlds-greatest-stretch', 'World’s greatest stretch', 'reps', 2, { reps: 5 }, 20, 'Lunge, hand inside the foot, rotate the arm to the ceiling. Reps per side.', '-CiWQ2IvY34', 'Squat University'),
-  E('cat-cow', 'Cat-cow', 'reps', 2, { reps: 10 }, 20, 'Round the spine up, then let the belly drop and look forward. Move with the breath.', '1Y0YjXS9sKI', 'Hinge Health'),
-  E('deep-squat-hold', 'Deep squat hold', 'time', 3, { sec: 40 }, 30, 'Heels down, elbows push the knees out, chest up. Relax into it.', 'IHApHfNA2Ag', 'Hinge Health'),
-  E('brisk-walk', 'Brisk walk', 'cardio', 1, { min: 15 }, 0, 'Fast enough that talking is a bit of an effort. Arms swing, tall posture.', 'gknH0pQwohc', 'LIVESTRONG'),
-  // ---- gym ----
-  E('bench-press', 'Bench press', 'weighted', 4, { reps: 8 }, 120, 'Shoulder blades pinned, feet planted, bar to the lower chest, press up and slightly back.', '4Y2ZdHCOXok', 'Jeremy Ethier'),
-  E('overhead-press', 'Overhead press', 'weighted', 3, { reps: 8 }, 120, 'Glutes tight, bar from the collarbones straight up, head through at the top.', 'QAQ64hK4Xxs', 'Jeremy Ethier'),
-  E('incline-db-press', 'Incline dumbbell press', 'weighted', 3, { reps: 10 }, 90, 'Bench at 30°, elbows about 45° from the body, press up and in.', 'IP4oeKh1Sd4', 'Max Euceda'),
-  E('dips', 'Dips', 'reps', 3, { reps: 8 }, 90, 'Slight forward lean, lower until the shoulders are just below the elbows.', '2z8JmcrW-As', 'Calisthenicmovement'),
-  E('lateral-raise', 'Lateral raises', 'weighted', 3, { reps: 12 }, 60, 'Soft elbows, lead with the elbows out to shoulder height, slow on the way down.', 'PzsMitRdI_8', 'Max Euceda'),
-  E('triceps-pushdown', 'Triceps pushdown', 'weighted', 3, { reps: 12 }, 60, 'Elbows pinned to your sides, spread the rope at the bottom.', '-zLyUAo1gMw', 'Max Euceda'),
-  E('pull-up', 'Pull-ups', 'reps', 4, { reps: 6 }, 120, 'Full hang, pull the elbows down to the ribs, chin over the bar.', 'eGo4IYlbE5g', 'Calisthenicmovement'),
-  E('lat-pulldown', 'Lat pulldown', 'weighted', 3, { reps: 10 }, 90, 'Chest up, pull the bar to the upper chest, control it back up.', 'SALxEARiMkw', 'ATHLEAN-X'),
-  E('cable-row', 'Seated cable row', 'weighted', 3, { reps: 10 }, 90, 'Tall spine, pull to the belly button, squeeze the shoulder blades.', 'vwHG9Jfu4sw', 'Max Euceda'),
-  E('db-curl', 'Dumbbell curls', 'weighted', 3, { reps: 12 }, 60, 'Elbows still, curl up, lower slowly. No swinging.', 'cBSD6mQIPQk', 'Nuffield Health'),
-  E('back-squat', 'Back squat', 'weighted', 4, { reps: 6 }, 150, 'Brace, sit down between the hips, knees out, drive up through the mid-foot.', 'gcNh17Ckjgg', 'Jeremy Ethier'),
-  E('rdl', 'Romanian deadlift', 'weighted', 3, { reps: 8 }, 120, 'Soft knees, hips back, bar close to the legs, feel the hamstrings, flat back.', '_oyxCn2iSjU', 'Jeff Nippard'),
-  E('leg-press', 'Leg press', 'weighted', 3, { reps: 12 }, 90, 'Feet mid-platform, lower until the knees reach 90°, don’t lock out hard.', 'K5n2vg3oZa4', 'Colossus Fitness'),
-  E('db-lunge', 'Dumbbell walking lunge', 'weighted', 3, { reps: 10 }, 90, 'Long stride, back knee kisses the floor, torso upright. Reps per leg.', 'kRzcRkKy1ns', 'Kelly Matthews'),
-  E('deadlift', 'Deadlift', 'weighted', 4, { reps: 5 }, 150, 'Bar over mid-foot, flat back, push the floor away, lock out with the glutes.', 'XxWcirHIwVo', 'Jeremy Ethier'),
-  E('kb-swing', 'Kettlebell swing', 'weighted', 4, { reps: 15 }, 60, 'Hinge, snap the hips, the bell floats to chest height. Arms are just ropes.', 'sSESeQAir2M', 'Well+Good'),
-  E('hanging-leg-raise', 'Hanging leg raise', 'reps', 3, { reps: 10 }, 60, 'Dead hang, curl the pelvis up, lower slowly without swinging.', 'Pr1ieGZ5atk', 'ATHLEAN-X'),
-  E('treadmill-walk', 'Incline treadmill walk', 'cardio', 1, { min: 12 }, 0, '10–12% incline, brisk pace, don’t hold the rails.', 'NAsObfFJXvE', 'Live Lean TV'),
-  E('rower', 'Rowing machine', 'cardio', 1, { min: 10 }, 0, 'Legs, body, arms on the drive; arms, body, legs on the way back.', '4zWu1yuJ0_g', 'Concept2'),
-].map((x) => [x.id, x]))
+const vid = (id: string, name: string): Video => { const v = VIDEOS[id] ?? VIDEOS_AUTO[id]; if (!v) return { url: ytSearch(name) }; const [i, c] = v.split('|'); return { id: i, channel: c } }
+/** The full library (catalog.ts), keyed by id. */
+export const EXERCISES: Record<string, Exercise> = Object.fromEntries(parseRows().map((r) => [r.id, { ...r, video: vid(r.id, r.name) }]))
+export const EX_LIST: Exercise[] = Object.values(EXERCISES)
+export function customToExercise(c: CustomExercise): Exercise {
+  const id = ytId(c.video)
+  return { id: c.id, name: c.name, kind: c.kind, cat: c.cat, sets: c.sets || 3, reps: c.reps, sec: c.sec, min: c.min, rest: c.rest ?? 60, cue: c.cue || 'Your own exercise. Move with control and log what you did.', video: id ? { id, channel: 'Your link' } : { url: c.video || ytSearch(c.name) }, custom: true, icon: c.icon }
+}
+/** Library or custom exercise by id; falls back to the logged name/kind if the exercise no longer exists. */
+export function exById(id: string, custom: CustomExercise[] = [], log?: Pick<ExLog, 'name' | 'kind' | 'sets'>): Exercise | undefined {
+  if (EXERCISES[id]) return EXERCISES[id]
+  const c = custom.find((x) => x.id === id); if (c) return customToExercise(c)
+  if (log) return { id, name: log.name, kind: log.kind, sets: log.sets.length || 3, rest: 60, cue: '', video: { url: ytSearch(log.name) }, custom: true }
+  return undefined
+}
+export function exLog(e: Exercise): ExLog { return { id: e.id, name: e.name, kind: e.kind, sets: blankSets(e), done: false } }
+/** Case-insensitive search over name, category and equipment. */
+export function searchEx(list: Exercise[], q: string, cat?: string) {
+  const t = q.trim().toLowerCase()
+  return list.filter((e) => (!cat || e.cat === cat) && (!t || e.name.toLowerCase().includes(t) || (e.cat ?? '').includes(t) || (e.equip ?? '').includes(t)))
+}
 
 const W = (place: Place, id: string, title: string, sub: string, icon: string, minutes: number, kcal: number, items: string[]): Workout => ({ id: `${place}-${id}`, place, title, sub, icon, minutes, kcal, items })
 export const WORKOUTS: Workout[] = [
@@ -85,6 +70,8 @@ export const WORKOUTS: Workout[] = [
   W('gym', 'full', 'Full body', 'Big lifts plus a rower finisher', 't-full', 55, 420, ['deadlift', 'bench-press', 'lat-pulldown', 'kb-swing', 'rower']),
   W('gym', 'cardio', 'Fat-burn cardio', 'Rower, incline walk, swings', 't-cardio', 35, 330, ['rower', 'kb-swing', 'treadmill-walk']),
   W('gym', 'core', 'Core & abs', 'Hanging raises, planks, swings', 't-core', 30, 200, ['hanging-leg-raise', 'plank', 'dead-bug', 'kb-swing']),
+  W('inside', 'own', 'Build your own', 'Pick anything from the library', 'train', 30, 200, []),
+  W('gym', 'own', 'Build your own', 'Pick anything from the library', 'train', 50, 300, []),
 ]
 export const workoutById = (id: string) => WORKOUTS.find((w) => w.id === id)
 

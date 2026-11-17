@@ -9,7 +9,7 @@ import { VBadge } from '@/components/badges'
 import { mealV } from '@/lib/logic'
 import { KcalBars } from '@/components/charts'
 import { useStoreVersion } from '@/lib/hooks'
-import { getDay, getPlan, updateDay, useDay, useProfile, useToday, money, toast } from '@/lib/app'
+import { getDay, getPlan, updateDay, useDay, useProfile, useToday, money, toast, go } from '@/lib/app'
 import { openSheet } from '@/lib/sheets'
 import { addDays, adaptiveTarget, baseTargets, fmtDate, sumMacros, type FoodEntry } from '@/lib/model'
 import { cn } from '@/lib/utils'
@@ -37,7 +37,7 @@ export default function Food() {
     <div>
       <div className="mt-3 flex items-center justify-between">
         <h1 className="text-[30px] font-bold tracking-tight">Food</h1>
-        <Button size="sm" variant="move" onClick={() => openSheet({ kind: 'food', date })}><Plus size={15} /> Log</Button>
+        <div className="flex gap-2"><Button size="sm" variant="secondary" data-open-pantry onClick={() => go('pantry')}><Fx name="pantry" size={20} />Pantry</Button><Button size="sm" variant="move" onClick={() => openSheet({ kind: 'food', date })}><Plus size={15} /> Log</Button></div>
       </div>
       <div className="no-scrollbar -mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1">
         {days.map((d) => { const on = d === date; const lg = getDay(d); const has = (lg?.meals?.length ?? 0) > 0; return (

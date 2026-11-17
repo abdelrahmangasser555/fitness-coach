@@ -68,10 +68,10 @@ export interface PlanMeal { slot: string; title: string; items?: string[]; where
 export interface PlanWorkout { kind: 'gym' | 'home' | 'office' | 'rest' | 'walk'; title: string; minutes: number; when?: string; blocks: { name: string; detail: string }[]; note?: string }
 export interface DayPlan { date: string; targets?: Macros; meals: PlanMeal[]; workout?: PlanWorkout; workoutAlt?: PlanWorkout; note?: string; by: 'coach' | 'auto'; updatedAt?: string }
 
-export interface BlobMeta { id: string; kind: 'food' | 'body' | 'scan' | 'gym' | 'profile'; mime: string; w: number; h: number; bytes: number; chunks: string[]; thumb: string[]; date: string; pose?: string; drive?: { status: 'pending' | 'done'; fileId?: string; link?: string }; createdAt: string; name?: string }
+export interface BlobMeta { id: string; kind: 'food' | 'body' | 'scan' | 'gym' | 'profile' | 'pantry'; mime: string; w: number; h: number; bytes: number; chunks: string[]; thumb: string[]; date: string; pose?: string; drive?: { status: 'pending' | 'done'; fileId?: string; link?: string }; createdAt: string; name?: string }
 export interface BodyDay extends Reviewable { date: string; photos: string[]; weightKg?: number; waistCm?: number; note?: string }
 export interface BodyScan { id: string; date: string; weightKg?: number; bodyFatPct?: number; muscleKg?: number; visceral?: number; waistCm?: number; bmr?: number; waterPct?: number; note?: string; photo?: string }
-export interface Pantry { fridge: { id: string; item: string; qty?: string; added: string }[]; mum: { date: string; dish: string; meal?: string }[]; notes?: string }
+export type { Pantry, PantryItem } from './pantry'
 export interface Expense { id: string; date: string; amount: number; cat: 'out' | 'groceries' | 'other'; note?: string }
 export interface CoachNote { id: string; date: string; title: string; body: string; kind?: 'tip' | 'plan' | 'win' | 'warn' }
 

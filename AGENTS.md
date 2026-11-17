@@ -85,7 +85,8 @@ Every upload (meal, daily snap, gym check-in) starts **unverified** and shows a 
 - Sources: home, mum, outside, groceries — each has a 3D icon, not an emoji.
 - Built-in planner templates exist in `app/src/lib/planner.ts` until the daily coach plan (`plan:YYYY-MM-DD`) overrides them.
 - Budget screen tracks the 6,000 EGP month, split across eating out, groceries and other. Meal costs count automatically; manual expenses live under `exp:YYYY-MM`.
-- Pantry holds fridge items and dishes mum has made, so plans can use what is already there.
+- **Pantry & fridge** (`screens/Pantry.tsx`, logic in `lib/pantry.ts`; opens from Food and More): items with a count or weight (unit chips, −/+ steppers), place (fridge/cupboard/freezer), optional photo, "running low". 18 seeded staples (6 with clay images in `assets/pantry/`, the rest emoji tiles). "Cook at home" shows recipes the stock covers; **I made this** takes the stock off. Mum's dishes and notes stay. When the user is at home, the in-app planner and the coach (`pantry` → `canMake`) plan meals from it and call `pantry-use` once a matching meal is logged.
+- **Detailed calendar** (`screens/Calendar.tsx`, More → Detailed calendar, `#/calendar?d=`): month grid (Saturday-first) with training/food/snap dots and where the day was mostly spent; tapping a day shows a timeline of home/office/out with times, meals with photos, sessions with proof, the daily snap, gym check-ins and body scans, plus totals, expenses, the plan and coach notes.
 
 ### Training (records + training mode)
 
@@ -94,6 +95,8 @@ Every upload (meal, daily snap, gym check-in) starts **unverified** and shows a 
 - **Training mode** (`screens/Training.tsx`): while `train:active` is set the app is **locked**. No navigation; only **Add food**, **Take a snap** and **Finish**. Header with live timer, set progress bar and counts; exercise strip; current exercise card with the clay illustration (male/female by profile sex), an **eye** button that opens a YouTube reference (`youtube-nocookie` embed + "Watch on YouTube" link), a done tick, and set rows whose inputs fit the exercise (weighted: kg + reps; reps-only: reps, no weight for push-ups; time: seconds + hold timer; cardio: minutes + km). Ticking a set starts a rest timer overlay (+15 s, skip). Next-up card underneath.
 - **Exercise library** (`components/exercise-library.tsx`, data in `lib/catalog.ts`): 220 exercises across 11 groups, search box, group chips (All, Mine, then each group), a **No equipment** toggle (on by default inside), eye button for the video, add button. Opens from the Train tab (**Library**) and from training mode (**Add exercise** / the + tile; it opens automatically for an empty **Build your own** session). Workouts are suggestions; any exercise can be added or removed mid-session (remove asks first if sets were ticked).
 - **Custom exercises** (`ex:custom`): name, metric (reps / kg+reps / time / distance), sets and target, group, optional YouTube link, icon picked from the fx set (default: a generic initials tile in the group colour). Edit or delete from **Mine**. The coach reads them with `exercises --custom`.
+- **Named workouts** (`ex:templates`, `lib/workouts.ts`): **Build your own** asks for a name first, saves the workout, and keeps its exercise list in step with the session. Saved and shared workouts appear under **Your workouts** on Train and in the Start sheet, with Start, Share and delete. **Share** makes a link (`#/w/<recordId>~<secret>`, one anonymous encrypted `ops` record; see COACH_API.md → Shared workouts). Opening it imports the workout; without an account the user onboards first and the import follows.
+- **Videos**: YouTube Error 153 in the installed PWA came from the site-wide `Referrer-Policy: no-referrer`; the iframe now sends `strict-origin-when-cross-origin`. **Open in YouTube** is always shown as a fallback. `scripts/check_videos.mjs` validates all ids via oEmbed.
 - **Proof** is a snap or a short justification on the Finish sheet (both optional). A session with neither shows **Not verified**; others show Pending review until the coach verifies. Gym sessions also write a GymCheckin so the gym streak works.
 - Writes are throttled: live state is in `localStorage fc.train.<id>`; the store gets `session:<id>` on start, exercise done, snap/food, every 2 min if changed, and Finish (each put is one Site Data create).
 - Art: exercise clay figures `app/src/assets/ex/ex-<id>.webp` (male) and `ex-f-<id>.webp` (female: lavender hijab, lime long-sleeve top, olive trousers), loaded lazily and excluded from the SW precache; icons `train-start`, `place-inside`, `place-gym`, `t-*` in `assets/fx`. Sources in `design-assets/exercises/`. `GymMode.tsx` and the photo-first gym check-in sheet were removed; `#/gym` redirects to `#/train`.
@@ -116,6 +119,8 @@ Every upload (meal, daily snap, gym check-in) starts **unverified** and shows a 
 
 ### Settings, sign out, delete
 
+- **Edit profile** opens an in-place sheet (`components/profile-edit.tsx`): name, sex, age, height, weight, goal, week pattern, work hours, gym days and time. Only changed fields are saved; it never re-runs onboarding (the old Edit button did). If body fields change and targets were automatic, they recompute; targets set by the user or coach stay (a toast says so). "Redo the full setup" is still there.
+- **Adaptive timing** is logged: every reminder time shift (habit learned, coach override, profile edit) goes to `coach:adapt` with the reason. Review with `coach.mjs --user <u> adapt`; the coach changes times with `adapt-set` (always with a reason, stored in `coach:timing`).
 - Settings (under More) includes profile photo, notifications, appearance (dark default, light toggle), Sync ID, **Sign out**, and **Delete account data**.
 - Sign out is local: forget the IndexedDB replica, drop `fc.sid`, reload. It does not delete server data.
 - Delete account data writes an `account:deleted` marker (every device that syncs signs out) and posts an RSA-OAEP encrypted deletion request (`o: fc-deletions`) that only the coach private key can read. The hourly job purges all `ops`/`blobs` records for that Sync ID, trashes the user's Google Drive folder, and removes the `DRIVE.json` entry. The public key is baked into `app/src/lib/account.ts` as `COACH_PUB`. The private key is `~/.fitness-coach/deletion-key.json`.
@@ -229,7 +234,7 @@ When writing plans or notes for Gasser, use **"insha Allah"** respectfully in co
 
 ### Other useful commands
 
-`keys`, `dump`, `get`, `put`, `del`, `summary`, `location-log`, `patterns`, `streaks`, `import-image`, `push`, `compact`, `gc-blobs`, `purge --yes`, `new-id`, `drive-folders`, `drive-set`, `together`, `exercises`, `exercise-add`, `exercise-del`, `sessions`, `session`, `remove-photo`, `tip`, `engagement`, `habits`, `tick`. Any command takes `--user <8-char id>` instead of `--sid`. See `COACH_API.md`.
+`keys`, `dump`, `get`, `put`, `del`, `summary`, `location-log`, `patterns`, `streaks`, `import-image`, `push`, `compact`, `gc-blobs`, `purge --yes`, `new-id`, `drive-folders`, `drive-set`, `together`, `exercises`, `exercise-add`, `exercise-del`, `sessions`, `session`, `remove-photo`, `tip`, `engagement`, `habits`, `adapt`, `adapt-set`, `pantry`, `pantry-use`, `pantry-set`, `pantry-del`, `templates`, `tick`. Any command takes `--user <8-char id>` instead of `--sid`. See `COACH_API.md`.
 
 ---
 
@@ -262,9 +267,12 @@ fitness-coach/
         crypto.ts           Sync ID, key derivation, share/family codes, spaces
         model.ts            types, keys (K), dates, adaptive targets
         logic.ts            streaks, verification, location, patterns, coupleAllowed, learned habits
-        training.ts         exercises (38, YouTube refs), workouts, session types/keys, sessionV (pure, also used by coach.mjs)
+        training.ts         exercises (38 core + catalog), templates, workouts, session types/keys, sessionV (pure, also used by coach.mjs)
         live.ts             morning home event, pattern refresh, live streak helpers
-        planner.ts          in-app plan templates until the coach writes a plan
+        planner.ts          in-app plan templates until the coach writes a plan (uses the pantry at home)
+        pantry.ts           pantry seeds, units, recipes, canMake/useItems (shared with coach.mjs)
+        catalog.ts          220-exercise library; videos-auto.ts auto-picked YouTube ids
+        workouts.ts         named workouts (ex:templates), share links and import
         together.ts         couples / family sync and privacy
         account.ts          sign out, delete-account request
         push.ts             VAPID public key, subscribe, local reminders
@@ -277,6 +285,9 @@ fitness-coach/
     shots.py                visual screenshots (demo ID; avoid welcome mode on real data)
     verify_phase_a.py       Playwright checks for Phase A (demo ID only)
     verify_phase_b.py       Playwright checks for couples/family (demo + throwaway IDs)
+    verify_library.py       exercise library + custom exercises
+    verify_round2.py        videos, calendar, pantry, profile edit, named workouts + share/import
+    check_videos.mjs        oEmbed check of every stored YouTube id
     package.json            web-push dependency for the CLI
   screenshots/              phone-sized captures from builds and Playwright
   design-assets/            original One UI-style icons and clay characters
@@ -381,6 +392,8 @@ Playwright scripts live in `scripts/`. They drive the **live** site at phone siz
 | `scripts/verify_phase_a.py` | Phase A: no top bar, live location copy, streaks, photo-first food, snap review, Start training (old gym-photo flow; superseded by `verify_training.py`), settings delete confirm, male/female onboarding. |
 | `scripts/verify_training.py` | Homepage actions, coach pill, place picker, workout grid, locked training mode, eye/video, sets, rest timer, finish, records and session detail (demo/throwaway IDs). |
 | `scripts/verify_phase_b.py` | Couples/family: same-gender reject, request banner, head-to-head, privacy toggles, family code, member wheel, coach names. |
+| `scripts/verify_library.py` | Library browse/filter/search, custom exercise, add/remove mid-session (demo). |
+| `scripts/verify_round2.py` | YouTube embed (no Error 153), detailed calendar day, pantry (seed, stepper, own item, CLI read-back), profile edit without onboarding, Build your own → name → share → import on a second throwaway ID and on a fresh device through onboarding. Purge the fresh account afterwards (`coach.mjs --sid "$(cat /tmp/fresh-sid)" purge --yes`). |
 | `scripts/shots.py` | General screenshots. `welcome` mode has historically read the real `~/.fitness-coach/config.json` Sync ID — **do not use that mode against Gasser's account.** |
 | `scripts/verify_scroll.py` | Earlier scroll / bottom-nav clearance checks. |
 
@@ -406,6 +419,7 @@ Visual regression is manual: compare new files in `screenshots/` with the ones a
 - Fasting and prayer preferences have not been collected yet; do not assume them in plans.
 - `shots.py` welcome mode can touch the real account — treat it as unsafe.
 - The encrypted store has no official multi-device conflict UI: last server write wins.
+- YouTube playback and the Web Share sheet are verified in Playwright only, not yet on a real installed Android PWA. Pantry photo upload has not been driven by Playwright. 12 of the 18 pantry seeds use emoji tiles (image generation was unavailable).
 
 ---
 

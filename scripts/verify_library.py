@@ -42,6 +42,9 @@ with sync_playwright() as p:
     pg.goto(URL + '#/today'); time.sleep(2.5); close_modal(pg)
     pg.click('[data-action=start-training]'); time.sleep(1.2); pg.click('[data-place=inside]'); time.sleep(1.2)
     pg.click('[data-workout="inside-own"]') if pg.locator('[data-workout="inside-own"]').count() else pg.locator('[data-workout]').last.click()
+    time.sleep(0.8)
+    if pg.locator('[data-name-step]').count():  # Build your own names the workout first
+        pg.fill('[data-workout-name]', 'Library check'); pg.click('[data-name-start]')
     time.sleep(3)
     check(pg.locator('[data-ex-search]').count() == 1, 'library opens for empty session')
     pg.click('[data-cat=mine]'); time.sleep(0.6); pg.locator('[data-add-ex]').last.click(); time.sleep(0.5)

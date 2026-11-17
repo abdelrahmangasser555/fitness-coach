@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Bell, Sun, ChevronRight, Copy, Download, ExternalLink, LogOut, Moon, Plus, RotateCcw, Share, Trash2, X } from 'lucide-react'
+import PantryScreen from '@/screens/Pantry'
+import { ProfileEditSheet } from '@/components/profile-edit'
 import { Bar, Button, Card, Chip, Empty, Input, Label, SectionTitle, Segmented } from '@/components/ui'
 import { Fx, type FxName } from '@/components/fx'
 import { Char } from '@/components/char'
@@ -21,8 +23,9 @@ export default function More(props: Props) {
   if (props.path === 'coach') return <Coach />
   if (props.path === 'settings') return <Settings {...props} />
   const tiles: [string, FxName, string, string][] = [
+    ['calendar', 'calendar', 'Detailed calendar', 'Each day: where you were, food, snaps, training'],
     ['budget', 'budget', 'Budget', 'Food spending vs your monthly plan'],
-    ['pantry', 'pantry', 'Pantry & home food', 'Fridge, and what mum is cooking'],
+    ['pantry', 'pantry', 'Pantry & fridge', 'What’s at home, counts, and what mum is cooking'],
     ['together', 'link', 'Couples & family', 'Compete with your partner or family, privately'],
     ['coach', 'app', 'Coach notes', 'Plans, tips and wins from your coach'],
     ['settings', 'today', 'Profile & settings', 'Targets, reminders, Sync ID, devices'],
@@ -111,33 +114,6 @@ function Budget() {
 }
 
 // ---------------- Pantry ----------------
-function PantryScreen() {
-  useStoreVersion()
-  const t = useToday()
-  const pantry = useKey<Pantry>(K.pantry) ?? { fridge: [], mum: [] }
-  const [item, setItem] = useState(''); const [dish, setDish] = useState(''); const [when, setWhen] = useState<'today' | 'tomorrow'>('today')
-  const save = (p: Pantry) => store.put(K.pantry, p)
-  const upcoming = pantry.mum.filter((m) => m.date >= t).sort((a, b) => a.date.localeCompare(b.date))
-  return (
-    <div>
-      <Back title="Pantry" fx="pantry" />
-      <SectionTitle sub="Your coach builds lunch around it">Mum is cooking</SectionTitle>
-      <Card>
-        <div className="flex gap-2"><Input placeholder="e.g. Molokhia with chicken" value={dish} onChange={(e) => setDish(e.target.value)} /></div>
-        <div className="mt-2 flex gap-2"><Segmented className="flex-1" value={when} onChange={setWhen} options={[{ value: 'today', label: 'Today' }, { value: 'tomorrow', label: 'Tomorrow' }]} /><Button onClick={async () => { if (!dish.trim()) return; await save({ ...pantry, mum: [...pantry.mum.filter((m) => m.date >= addDays(t, -14)), { date: when === 'today' ? t : addDays(t, 1), dish: dish.trim() }] }); setDish(''); toast('Got it, plan updated') }}>Save</Button></div>
-        {upcoming.length > 0 && <div className="mt-3 space-y-1.5">{upcoming.map((m, i) => <div key={i} className="flex items-center gap-2 rounded-xl bg-secondary px-3 py-2 text-[14px]"><Fx name="mum" size={22} /><span className="flex-1">{m.dish}</span><Chip>{m.date === t ? 'Today' : fmtDate(m.date, { weekday: 'short' })}</Chip><button onClick={() => save({ ...pantry, mum: pantry.mum.filter((x) => x !== m) })} className="text-muted-foreground"><X size={15} /></button></div>)}</div>}
-      </Card>
-      <SectionTitle sub="What’s in the fridge right now">Fridge</SectionTitle>
-      <Card>
-        <form onSubmit={async (e) => { e.preventDefault(); if (!item.trim()) return; await save({ ...pantry, fridge: [...pantry.fridge, { id: uid(), item: item.trim(), added: t }] }); setItem('') }} className="flex gap-2"><Input placeholder="Add item (eggs, tuna, yogurt…)" value={item} onChange={(e) => setItem(e.target.value)} /><Button type="submit"><Plus size={16} /></Button></form>
-        <div className="mt-3 flex flex-wrap gap-1.5">{pantry.fridge.length ? pantry.fridge.map((f) => <button key={f.id} onClick={() => save({ ...pantry, fridge: pantry.fridge.filter((x) => x.id !== f.id) })} className="flex items-center gap-1 rounded-full bg-secondary px-3 py-1.5 text-[13.5px]">{f.item}<X size={13} className="text-muted-foreground" /></button>) : <span className="text-[13px] text-muted-foreground">Nothing yet. Tap an item to remove it when it’s finished.</span>}</div>
-      </Card>
-      <SectionTitle>Notes for the coach</SectionTitle>
-      <Card><textarea defaultValue={pantry.notes} onBlur={(e) => e.target.value !== (pantry.notes ?? '') && save({ ...pantry, notes: e.target.value })} placeholder="e.g. No fish this week, dad bought a lot of chicken" className="min-h-20 w-full bg-transparent text-[15px] outline-none" /></Card>
-    </div>
-  )
-}
-
 // ---------------- Coach ----------------
 function Coach() {
   const notes = useKey<CoachNote[]>(K.notes) ?? []
@@ -160,6 +136,7 @@ function Settings({ onRerunSetup, onSignOut }: Props) {
   const p = useProfile()!
   const [theme, setTheme] = useState(getTheme())
   const [msg, setMsg] = useState<string | null>(null)
+  const [editing, setEditing] = useState(false)
   const sub = useKey<unknown>(K.push(store.device))
   const ps = pushSupport()
   const auto = autoTargets(p)
@@ -168,7 +145,8 @@ function Settings({ onRerunSetup, onSignOut }: Props) {
     <div>
       <Back title="Settings" />
       <SectionTitle>Profile</SectionTitle>
-      <Card className="flex items-center gap-3"><Avatar id={p.avatar} sex={p.sex} size={60} ring="var(--gold)" /><div className="min-w-0 flex-1"><div className="font-semibold">{p.name || 'You'}</div><div className="text-[13px] text-muted-foreground">{[p.age && `${p.age} yrs`, p.heightCm && `${p.heightCm} cm`, p.weightKg && `${p.weightKg} kg`].filter(Boolean).join(' · ') || 'Age, height and weight missing'}</div></div><Button size="sm" variant="secondary" onClick={onRerunSetup}><RotateCcw size={14} /> Edit</Button></Card>
+      <Card className="flex items-center gap-3"><Avatar id={p.avatar} sex={p.sex} size={60} ring="var(--gold)" /><div className="min-w-0 flex-1"><div className="font-semibold">{p.name || 'You'}</div><div className="text-[13px] text-muted-foreground">{[p.age && `${p.age} yrs`, p.heightCm && `${p.heightCm} cm`, p.weightKg && `${p.weightKg} kg`].filter(Boolean).join(' · ') || 'Age, height and weight missing'}</div></div><Button size="sm" variant="secondary" onClick={() => setEditing(true)} data-edit-profile><RotateCcw size={14} /> Edit</Button></Card>
+      <ProfileEditSheet open={editing} onClose={() => setEditing(false)} p={p} onFullSetup={onRerunSetup} />
       <Card className="mt-2"><div className="mb-2 text-[13px] font-semibold">Profile picture</div><AvatarPicker value={p.avatar} sex={p.sex} onChange={(id) => updateProfile((x) => ({ ...x, avatar: id }))} /><p className="mt-2 text-[12px] text-muted-foreground">A photo, or a still from a short video. Used in comparisons and couples / family views.</p></Card>
       <SectionTitle sub={p.targets?.setBy === 'coach' ? 'Set by your coach' : 'Auto-calculated (Mifflin-St Jeor, ~18% deficit)'}>Daily targets</SectionTitle>
       <Card className="grid grid-cols-4 gap-2">

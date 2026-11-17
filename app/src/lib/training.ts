@@ -19,6 +19,7 @@ export interface SetLog { reps?: number; kg?: number; sec?: number; min?: number
 export interface ExLog { id: string; name: string; kind: ExKind; sets: SetLog[]; done: boolean; note?: string }
 export interface Proof { photos: string[]; text?: string }
 export interface TrainingSession {
+  template?: string // WorkoutTemplate id when started from / saved as a named workout
   id: string; date: string; place: Place; workout: string; title: string
   startedAt: string; endedAt?: string; minutes?: number; kcal?: number
   exercises: ExLog[]; proof: Proof; foods?: string[]; note?: string
@@ -27,7 +28,11 @@ export interface TrainingSession {
 }
 export interface ActiveTraining { id: string; startedAt: string; date: string }
 
-export const TK = { session: (id: string) => `session:${id}`, active: 'train:active', custom: 'ex:custom' }
+export const TK = { session: (id: string) => `session:${id}`, active: 'train:active', custom: 'ex:custom', templates: 'ex:templates' }
+/** A named, reusable workout ("Build your own" sessions are saved as one). Items carry the full definition so a shared
+ *  template still works for someone who doesn't have the sharer's custom exercises. */
+export interface TemplateItem { id: string; name: string; kind: ExKind; sets: number; reps?: number; sec?: number; min?: number; rest?: number; cue?: string; video?: string; cat?: Cat }
+export interface WorkoutTemplate { id: string; name: string; place: Place; items: TemplateItem[]; createdAt: string; updatedAt: string; share?: string; imported?: { from: string; at: string } }
 export const ytSearch = (name: string) => `https://www.youtube.com/results?search_query=${encodeURIComponent(`how to do ${name} exercise`)}`
 export const ytId = (url?: string) => url?.match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([\w-]{11})/)?.[1]
 export const yt = (v: Video, name = '') => (v.id ? `https://www.youtube.com/watch?v=${v.id}` : v.url || ytSearch(name))
@@ -78,8 +83,14 @@ export const workoutById = (id: string) => WORKOUTS.find((w) => w.id === id)
 export function blankSets(e: Exercise): SetLog[] {
   return Array.from({ length: e.sets }, () => (e.kind === 'weighted' ? { reps: e.reps } : e.kind === 'reps' ? { reps: e.reps } : e.kind === 'time' ? { sec: e.sec } : { min: e.min }))
 }
-export function newSession(w: Workout, id: string, date: string, now = new Date().toISOString()): TrainingSession {
-  return { id, date, place: w.place, workout: w.id, title: w.title, startedAt: now, exercises: w.items.map((x) => { const e = EXERCISES[x]; return { id: e.id, name: e.name, kind: e.kind, sets: blankSets(e), done: false } }), proof: { photos: [] } }
+export function newSession(w: Workout, id: string, date: string, now = new Date().toISOString(), custom: CustomExercise[] = []): TrainingSession {
+  const exs = w.items.map((x) => exById(x, custom)).filter((e): e is Exercise => !!e)
+  return { id, date, place: w.place, workout: w.id, title: w.title, startedAt: now, exercises: exs.map((e) => ({ id: e.id, name: e.name, kind: e.kind, sets: blankSets(e), done: false })), proof: { photos: [] } }
+}
+export const toTemplateItem = (e: Exercise): TemplateItem => ({ id: e.id, name: e.name, kind: e.kind, sets: e.sets, reps: e.reps, sec: e.sec, min: e.min, rest: e.rest, cue: e.custom ? e.cue : undefined, video: e.custom ? (e.video.id ? `https://www.youtube.com/watch?v=${e.video.id}` : e.video.url?.includes('/results?') ? undefined : e.video.url) : undefined, cat: e.cat })
+export function templateToWorkout(t: WorkoutTemplate): Workout {
+  const est = t.items.reduce((a, i) => a + (i.min ? i.min : (i.sets || 3) * 2.2), 0)
+  return { id: `tpl:${t.id}`, place: t.place, title: t.name, sub: `${t.items.length} exercise${t.items.length === 1 ? '' : 's'} · ${t.imported ? 'shared with you' : 'yours'}`, icon: 'train', minutes: Math.max(10, Math.round(est / 5) * 5), kcal: Math.round(Math.max(10, est) * 6), items: t.items.map((i) => i.id) }
 }
 /** Display state: verified by coach, pending review (has a snap or a justification), or not verified (rejected, or no proof at all). */
 export function sessionV(s: Pick<TrainingSession, 'verified' | 'rejected' | 'noProof' | 'endedAt' | 'proof'>): 'verified' | 'pending' | 'rejected' {

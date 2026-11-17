@@ -11,7 +11,8 @@ import { useKey, saveImage } from '@/lib/hooks'
 import { store } from '@/lib/store'
 import { go, toast, updateDay } from '@/lib/app'
 import { K, type FoodEntry, type WorkoutLog, type GymCheckin } from '@/lib/model'
-import { exById, exLog, sessionStats, workoutById, type ActiveTraining, type ExLog, type Exercise, type SetLog, type TrainingSession } from '@/lib/training'
+import { templates, saveTemplate } from '@/lib/workouts'
+import { exById, exLog, sessionStats, toTemplateItem, workoutById, type ActiveTraining, type ExLog, type Exercise, type SetLog, type TrainingSession } from '@/lib/training'
 import { cn } from '@/lib/utils'
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s) % 60).padStart(2, '0')}`
@@ -46,6 +47,16 @@ export default function Training() {
   const [lib, setLib] = useState(false)
   const autoLib = useRef(false)
   useEffect(() => { if (s && !s.exercises.length && !autoLib.current) { autoLib.current = true; setLib(true) } }, [s])
+  // named workouts: keep the saved template in step with the exercises picked in this session
+  const tplSig = s?.template ? s.exercises.map((x) => x.id).join(',') : ''
+  useEffect(() => {
+    if (!s?.template) return
+    const h = setTimeout(() => { const t = templates().find((x) => x.id === s.template); if (!t) return
+      const items = s.exercises.map((x) => exById(x.id, custom, x)).filter((x): x is Exercise => !!x).map(toTemplateItem)
+      if (items.map((i) => i.id).join(',') === t.items.map((i) => i.id).join(',')) return
+      void saveTemplate({ ...t, items, updatedAt: new Date().toISOString() }) }, 2000)
+    return () => clearTimeout(h)
+  }, [tplSig]) // eslint-disable-line react-hooks/exhaustive-deps
   const w = s ? workoutById(s.workout) : undefined
   const stats = useMemo(() => (s ? sessionStats(s) : null), [s])
 

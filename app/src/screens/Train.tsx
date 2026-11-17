@@ -7,7 +7,9 @@ import { Char } from '@/components/char'
 import { Fx, type FxName } from '@/components/fx'
 import { Thumb } from '@/components/sheets'
 import { VBadge } from '@/components/badges'
-import { ExArt } from '@/components/training'
+import { ExArt, ShareButton, startSession, useCustomEx } from '@/components/training'
+import { deleteTemplate } from '@/lib/workouts'
+import { useKey } from '@/lib/hooks'
 import { ExerciseLibrary } from '@/components/exercise-library'
 import { store } from '@/lib/store'
 import { useStoreVersion } from '@/lib/hooks'
@@ -15,7 +17,7 @@ import { go, getDay, useRoute, useToday } from '@/lib/app'
 import { openSheet } from '@/lib/sheets'
 import { K, addDays, fmtDate, mealV, weekStart, type WorkoutLog, type GymCheckin } from '@/lib/model'
 import { reviewV } from '@/lib/logic'
-import { EXERCISES, fmtSet, sessionStats, sessionV, workoutById, type TrainingSession } from '@/lib/training'
+import { EXERCISES, TK, fmtSet, sessionStats, sessionV, templateToWorkout, workoutById, type TrainingSession, type WorkoutTemplate } from '@/lib/training'
 import { cn } from '@/lib/utils'
 
 type Rec = { kind: 'session'; s: TrainingSession } | { kind: 'legacy'; w: WorkoutLog; g?: GymCheckin }
@@ -37,6 +39,8 @@ export default function Train() {
   const r = useRoute()
   const [lib, setLib] = useState(false)
   const sessions = allSessions()
+  const tpls = (useKey<WorkoutTemplate[]>(TK.templates) ?? []).slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const custom = useCustomEx()
   const sid = r.q.get('s'); const dsel = r.q.get('d')
   if (sid) { const s = store.get<TrainingSession>(K.session(sid)); return s ? <SessionDetail s={s} /> : <Back label="Session not found" /> }
   if (dsel) return <DayDetail date={dsel} sessions={sessions} />
@@ -53,6 +57,24 @@ export default function Train() {
         <div className="flex gap-2"><Button size="sm" variant="secondary" onClick={() => setLib(true)} data-open-library><Fx name="workout" size={20} />Library</Button><Button size="sm" variant="train" onClick={() => openSheet({ kind: 'train' })}><Fx name="train" size={20} />Start</Button></div>
       </div>
       <ExerciseLibrary open={lib} onClose={() => setLib(false)} />
+      {tpls.length > 0 && <>
+        <SectionTitle sub="Saved from Build your own, or shared with you">Your workouts</SectionTitle>
+        <div className="space-y-2" data-templates>
+          {tpls.map((t) => (
+            <Card key={t.id} className="p-3" data-template-row={t.name}>
+              <div className="flex items-center gap-3">
+              <div className="flex -space-x-3">{t.items.slice(0, 3).map((x) => <span key={x.id} className="grid h-10 w-10 place-items-center rounded-full bg-secondary ring-2 ring-card"><ExArt id={x.id} size={32} className="drop-shadow-none" /></span>)}{!t.items.length && <Fx name="train" size={40} />}</div>
+              <div className="min-w-0 flex-1"><div className="truncate font-semibold">{t.name}</div><div className="text-[12px] text-muted-foreground">{t.place === 'gym' ? 'Gym' : 'Inside'} · {t.items.length} exercise{t.items.length === 1 ? '' : 's'}{t.imported ? ' · shared with you' : ''}</div></div>
+              <button aria-label={`Delete ${t.name}`} className="grid h-8 w-8 place-items-center text-[18px] text-muted-foreground" onClick={() => { if (confirm(`Delete “${t.name}”?`)) void deleteTemplate(t.id) }}>×</button>
+              </div>
+              <div className="mt-2.5 flex gap-2">
+              <ShareButton t={t} label className="flex-1" />
+              <Button size="sm" variant="train" className="flex-1" onClick={async () => { await startSession(templateToWorkout(t), t.id, custom); go('training') }} data-start-template={t.name}>Start</Button>
+              </div>
+            </Card>
+          ))}
+        </div>
+      </>}
       <div className="mt-3 grid grid-cols-3 gap-2">
         <Card className="p-3"><div className="text-[11.5px] text-muted-foreground">This week</div><div className="num text-[24px] font-bold text-[var(--train)]">{week.length}<span className="text-[13px] text-muted-foreground"> sessions</span></div></Card>
         <Card className="p-3"><div className="text-[11.5px] text-muted-foreground">Minutes</div><div className="num text-[24px] font-bold">{weekMin}</div></Card>

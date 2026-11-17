@@ -275,3 +275,13 @@ export function habitPlan<P extends { photo: string; workout: string; meals: str
   if (h.meals.length) { out.meals = h.meals.map((m) => shift(m, 20)); learned.push('meals') }
   return { ...out, learned }
 }
+
+/** Reminder times the coach set by hand (`coach:timing`), applied on top of the learned plan until `until` (inclusive). */
+export interface Timing { photo?: string; workout?: string; meals?: string[]; streakCheck?: string; tip?: string; reason?: string; setAt?: string; until?: string }
+export function applyTiming<P extends { photo: string; workout: string; meals: string[]; streakCheck: string }>(plan: P, t: Timing | null | undefined, date: string): P & { coach: string[] } {
+  if (!t || (t.until && t.until < date)) return { ...plan, coach: [] }
+  const out = { ...plan }; const coach: string[] = []
+  for (const k of ['photo', 'workout', 'streakCheck'] as const) if (t[k]) { out[k] = t[k]!; coach.push(k) }
+  if (t.meals?.length) { out.meals = t.meals; coach.push('meals') }
+  return { ...out, coach }
+}

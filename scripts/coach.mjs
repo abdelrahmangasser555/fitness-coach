@@ -2,7 +2,7 @@
 // Coach CLI: read/write a user's Fitness Coach data in here.now Site Data (owner API) from the box.
 // Same encryption + event-sourced KV format as the app (see ../COACH_API.md).
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { execFileSync } from 'node:child_process'
-import { webcrypto as crypto } from 'node:crypto'
+import { webcrypto as crypto, createHash } from 'node:crypto'
 const HOME = path.join(os.homedir(), '.fitness-coach')
 const cfg = fs.existsSync(path.join(HOME, 'config.json')) ? JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'))) : {}
 const args = process.argv.slice(2)
@@ -192,6 +192,7 @@ async function purgeSpaces(sid, p) {
 
 // ---------------- training sessions ----------------
 const T = await import(new URL('../app/src/lib/training.ts', import.meta.url).href)
+const P = await import(new URL('../app/src/lib/pantry.ts', import.meta.url).href)
 const sessionsOf = (S, days = 30) => { const from = L.addDays(today(), -days); return Object.keys(S.state).filter((k) => k.startsWith('session:') && S.state[k].v && S.state[k].v.date >= from).map((k) => S.state[k].v).sort((a, b) => b.startedAt.localeCompare(a.startedAt)) }
 const sessionBrief = (x) => ({ id: x.id, date: x.date, place: x.place, workout: x.workout, title: x.title, startedAt: x.startedAt, endedAt: x.endedAt ?? null, minutes: x.minutes ?? null, kcal: x.kcal ?? null, status: x.endedAt ? T.sessionV(x) : 'active', ...T.sessionStats(x), photos: x.proof?.photos ?? [], text: x.proof?.text || null, foods: x.foods ?? [], note: x.note || null, reviewNote: x.reviewNote || null,
   exercises: x.exercises.map((e) => ({ id: e.id, name: e.name, done: !!e.done, sets: e.sets.filter((z) => z.done).map((z) => T.fmtSet(e.kind, z)) })) })
@@ -237,7 +238,10 @@ async function runReminders(S, { dry = false, force = false, tipNow = false } = 
   if (sent._d !== d) sent = { _d: d } // one file per day; older "k: date" entries are dropped
   const day = val(S, `day:${d}`) || { meals: [], workouts: [] }; const body = val(S, `body:${d}`)
   let habits = val(S, 'coach:habits'); if (!habits || habits.updatedAt.slice(0, 10) !== new Date().toISOString().slice(0, 10)) { habits = habitsOf(S); if (!dry) { await put('coach:habits', habits); S.state['coach:habits'] = { v: habits } } }
-  const plan = L.habitPlan(L.reminderPlan(p.reminders || { photo: '08:30', workout: '16:00', meals: [] }, val(S, 'patterns'), d), habits); const st = streaksOf(S, d)
+  const timing = val(S, 'coach:timing')
+  const plan = L.applyTiming(L.habitPlan(L.reminderPlan(p.reminders || { photo: '08:30', workout: '16:00', meals: [] }, val(S, 'patterns'), d), habits), timing, d); const st = streaksOf(S, d)
+  const tipAt = (timing && !(timing.until && timing.until < d) && timing.tip) || engagementOf(S).bestHour || '19:30'
+  if (!dry) await logPlanChanges(S, plan, habits, tipAt, timing)
   const here = L.currentLoc(val(S, `loc:${d}`))?.state ?? day.location
   const active = val(S, 'train:active')
   const trained = !!((day.workouts || []).length || (day.gym || []).length || active || sessionsOf(S, 1).some((x) => x.date === d))
@@ -266,11 +270,37 @@ async function runReminders(S, { dry = false, force = false, tipNow = false } = 
   }
   // queued tips go out at the user's best hour (or 19:30 until we know), one per day
   const tips = val(S, 'coach:tips') || []; const tip = tips.find((x) => !x.sentAt)
-  const tipAt = engagementOf(S).bestHour || '19:30'
   if (tip && (tipNow || (!sent.tip && (force || inWin(t, tipAt, 60))))) { await send('tip', tip.title || 'Coach tip 💡', tip.body, tip.url || '#/today', 'icons/n-today.png', false); if (!dry) { tip.sentAt = new Date().toISOString(); await put('coach:tips', tips) } }
   if (!dry && res.length) { fs.writeFileSync(sf, JSON.stringify(sent)); await put(`nlog:${d}`, log.slice(-40)) }
   return { now: t, date: d, devices: subs.length, plan, habits: { ready: habits?.ready, snap: habits?.snap, train: habits?.train, meals: habits?.meals }, here: here ?? null, sent: res }
 }
+
+// ---------------- adaptive timing log (coach:adapt) ----------------
+// Every change to a reminder time is logged with its reason, so the coach (and the user) can review how timing adapted.
+const ADAPT_KEYS = ['photo', 'workout', 'streakCheck', 'meals', 'tip']
+const planSnap = (plan, tipAt) => ({ photo: plan.photo, workout: plan.workout, streakCheck: plan.streakCheck, meals: (plan.meals || []).join(','), tip: tipAt })
+async function addAdapt(S, entries, last) {
+  const a = val(S, 'coach:adapt') || { log: [] }; const n = { log: [...(a.log || []), ...entries].slice(-80), last: last ?? a.last ?? null }
+  await put('coach:adapt', n); S.state['coach:adapt'] = { v: n }; return n
+}
+function whyTime(k, plan, habits, timing, best) {
+  if ((plan.coach || []).includes(k)) return `coach set it${timing?.reason ? `: ${timing.reason}` : ''}${timing?.until ? ` (until ${timing.until})` : ''}`
+  if (k === 'tip') return timing?.tip ? 'coach set it' : best ? `best engagement hour ${best} (opens/actions by hour, 14 days)` : 'default 19:30 until enough opens to learn your best hour'
+  const hk = { photo: 'snap', workout: 'train', meals: 'meals' }[k]
+  if (hk && (plan.learned || []).includes(k)) return `learned habit: usual ${hk === 'meals' ? 'meal times' : hk} ${hk === 'meals' ? habits?.meals?.join(', ') : habits?.[hk]} from ${habits?.samples?.[hk]} logs`
+  if (plan.source === 'patterns' && (k === 'workout' || k === 'streakCheck')) return 'location patterns (when you are usually free at home)'
+  return k === 'streakCheck' ? 'default evening check' : 'your reminder settings'
+}
+async function logPlanChanges(S, plan, habits, tipAt, timing) {
+  const prev = val(S, 'coach:adapt')?.last; const cur = planSnap(plan, tipAt)
+  if (prev && ADAPT_KEYS.every((k) => prev[k] === cur[k])) return
+  const at = new Date().toISOString()
+  const entries = prev ? ADAPT_KEYS.filter((k) => prev[k] !== cur[k]).map((k) => ({ at, type: 'shift', what: k, from: prev[k] || null, to: cur[k] || null, why: whyTime(k, plan, habits, timing, engagementOf(S).bestHour) }))
+    : [{ at, type: 'baseline', what: 'all', to: cur, why: 'first plan recorded' }]
+  await addAdapt(S, entries, cur)
+}
+const PF = ['name', 'sex', 'age', 'heightCm', 'weightKg', 'goal', 'focus', 'weekPattern', 'gymTime', 'gymTimeCustom', 'gymDaysPerWeek', 'workHours', 'budget', 'reminders', 'targets', 'coachName']
+const pfHashes = (p) => Object.fromEntries(PF.map((k) => [k, createHash('sha256').update(JSON.stringify(p?.[k] ?? null)).digest('hex').slice(0, 10)]))
 const coachWrite = (S, k, since) => Object.entries(S.state).filter(([kk, e]) => kk.replace(/^(day|body|plan|exp|blob):.*/, '$1') === k && e.t > since).every(([, e]) => e.d === 'coach')
 const TICK = path.join(HOME, 'tick.json'), LOCK = path.join(HOME, 'tick.lock')
 const host = os.hostname().slice(0, 24)
@@ -325,7 +355,7 @@ switch (cmd) {
     const loc = val(S, `loc:${date}`) || null; const pats = val(S, 'patterns') || patternsOf(S)
     out({ date, profile: p, day, eaten: sum, plan: val(S, `plan:${date}`) || null, pantry: val(S, 'pantry') || null, body: val(S, `body:${date}`) || null, scans: val(S, 'scans') || [], expenses: val(S, `exp:${date.slice(0, 7)}`) || [],
       location: { now: L.currentLoc(loc)?.state ?? null, events: loc?.events ?? [] }, patterns: { ready: pats.ready, observedDays: pats.observedDays, needed: pats.needed, today: pats.ready ? pats.weekdays[L.dow(date)] : null },
-      streaks: brief(streaksOf(S, date)), unverified: unverifiedOf(S).map((x) => ({ id: x.id, type: x.type, date: x.date })), reminders: L.habitPlan(L.reminderPlan(p?.reminders || { photo: '08:00', workout: '15:30', meals: [] }, val(S, 'patterns'), date), val(S, 'coach:habits')),
+      streaks: brief(streaksOf(S, date)), unverified: unverifiedOf(S).map((x) => ({ id: x.id, type: x.type, date: x.date })), reminders: L.applyTiming(L.habitPlan(L.reminderPlan(p?.reminders || { photo: '08:00', workout: '15:30', meals: [] }, val(S, 'patterns'), date), val(S, 'coach:habits')), val(S, 'coach:timing'), date), adapt: (val(S, 'coach:adapt')?.log || []).slice(-5),
       training: { active: val(S, 'train:active') ?? null, customExercises: (val(S, T.TK.custom) || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind })), sessions: sessionsOf(S, 7).map((x) => ({ id: x.id, date: x.date, place: x.place, title: x.title, minutes: x.minutes, status: x.endedAt ? T.sessionV(x) : 'active', ...T.sessionStats(x) })) },
       together: togetherBrief(await togetherOf(S)), engagement: engagementOf(S, 7), lastRun: val(S, 'coach:lastRun') ?? null, deleted: !!val(S, 'account:deleted') }); break
   }
@@ -425,6 +455,30 @@ switch (cmd) {
     out({ id, record: await put(T.TK.custom, [...list.filter((e) => e.id !== id), c]) }); break
   }
   case 'exercise-del': { const list = val(S, T.TK.custom) || []; if (!list.some((c) => c.id === args[0])) throw new Error('no such custom exercise'); out({ record: await put(T.TK.custom, list.filter((c) => c.id !== args[0])) }); break }
+  case 'pantry': { // what is at home + meals that can be made from it (and whether the user is home now)
+    const pa = val(S, 'pantry') || { fridge: [], mum: [] }; const p = val(S, 'profile') || {}; const d = flag('date', today())
+    const now = L.currentLoc(val(S, `loc:${d}`))?.state ?? val(S, `day:${d}`)?.location ?? p.weekPattern?.[L.dow(d)] ?? null
+    const items = pa.fridge.map((x) => ({ id: x.id, item: x.item, seed: P.seedOf(x)?.id ?? null, amount: x.amount ?? null, unit: x.unit ?? null, text: x.amount == null ? x.qty || 'some' : P.fmtAmt(x), where: x.where ?? 'fridge', low: P.isLow(x), out: P.isOut(x), photo: x.photo ?? null, updatedAt: x.updatedAt ?? x.added }))
+    const ideas = P.canMake(pa.fridge.filter((x) => !P.isOut(x))).map((r) => ({ id: r.id, title: r.title, slot: r.slot, ok: r.ok, missing: r.missing, kcal: r.kcal, protein: r.protein, how: r.how, uses: r.need }))
+    out({ date: d, atHome: now === 'home', where: now, items, low: items.filter((x) => x.low && !x.out).map((x) => x.item), finished: items.filter((x) => x.out).map((x) => x.item), canMake: ideas.filter((x) => x.ok), almost: ideas.filter((x) => !x.ok && x.missing.length === 1), mum: (pa.mum || []).filter((m) => m.date >= d), notes: pa.notes || null }); break
+  }
+  case 'pantry-use': { // pantry-use --recipe <id>  |  pantry-use '[["eggs",3],["<itemId>",0.2]]'   (amounts in the item's seed unit)
+    const pa = val(S, 'pantry') || { fridge: [], mum: [] }; const rid = flag('recipe'); const uses = rid ? P.RECIPES.find((r) => r.id === rid)?.need : readJson(args[0])
+    if (!uses) throw new Error('unknown recipe'); const r = P.useItems(pa.fridge, uses)
+    out({ record: await put('pantry', { ...pa, fridge: r.items }), low: r.low, left: r.items.filter((x) => uses.some(([k]) => k === x.id || P.seedOf(x)?.id === k)).map((x) => ({ item: x.item, left: P.fmtAmt(x) })) }); break
+  }
+  case 'pantry-set': { // upsert one item: {id?|item, amount?, unit?, where?, low?, seed?}; matches an existing item by id, then by name
+    const pa = val(S, 'pantry') || { fridge: [], mum: [] }; const x = readJson(args[0]); const now = new Date().toISOString()
+    const cur = pa.fridge.find((i) => (x.id && i.id === x.id) || (x.item && i.item.toLowerCase() === x.item.toLowerCase()))
+    const it = cur ? { ...cur, ...x, id: cur.id, updatedAt: now } : { id: uid(), added: today(), where: 'fridge', ...x, seed: x.seed ?? P.seedOf({ item: x.item || '' })?.id, updatedAt: now }
+    if (!it.item) throw new Error('need item (name) or a known id')
+    out({ id: it.id, record: await put('pantry', { ...pa, fridge: cur ? pa.fridge.map((i) => i.id === cur.id ? it : i) : [...pa.fridge, it] }) }); break
+  }
+  case 'pantry-del': { const pa = val(S, 'pantry') || { fridge: [], mum: [] }; if (!pa.fridge.some((i) => i.id === args[0])) throw new Error('no such item'); out({ record: await put('pantry', { ...pa, fridge: pa.fridge.filter((i) => i.id !== args[0]) }) }); break }
+  case 'templates': { // the user's named workouts (ex:templates): Build-your-own sessions and ones shared with them
+    const ts = val(S, T.TK.templates) || []
+    out({ count: ts.length, templates: ts.map((t) => ({ id: t.id, name: t.name, place: t.place, exercises: t.items.map((i) => `${i.name} ${i.sets}x${i.reps ?? (i.sec ? i.sec + 's' : i.min ? i.min + 'm' : '')}`), shared: !!t.share, importedFrom: t.imported ? 'shared link' : null, updatedAt: t.updatedAt })) }); break
+  }
   case 'sessions': { const xs = sessionsOf(S, +(args[0] || 14)); out({ count: xs.length, active: val(S, 'train:active') ?? null, sessions: bool('full') ? xs.map(sessionBrief) : xs.map((x) => { const b = sessionBrief(x); delete b.exercises; return b }) }); break }
   case 'session': { const x = val(S, args[0].startsWith('session:') ? args[0] : `session:${args[0]}`); if (!x) throw new Error('no such session'); out(sessionBrief(x)); break }
   case 'remove-photo': {
@@ -457,7 +511,27 @@ switch (cmd) {
     break
   }
   case 'engagement': { out({ ...engagementOf(S, +(args[0] || 14)), habits: val(S, 'coach:habits') ?? habitsOf(S) }); break }
-  case 'habits': { const h = habitsOf(S); if (bool('save')) await put('coach:habits', h); out(h); break }
+  case 'adapt': // how reminder timing adapted and why: plan + sources, habits, engagement, coach overrides, change log, recent sends/opens/actions
+  case 'habits-explain': {
+    const days = +(args[0] || 7); const p = val(S, 'profile') || {}; const d = today(); const habits = val(S, 'coach:habits') ?? habitsOf(S); const timing = val(S, 'coach:timing') ?? null
+    const plan = L.applyTiming(L.habitPlan(L.reminderPlan(p.reminders || { photo: '08:30', workout: '16:00', meals: [] }, val(S, 'patterns'), d), habits), timing, d)
+    const eng = engagementOf(S, 14); const tipAt = (timing && !(timing.until && timing.until < d) && timing.tip) || eng.bestHour || '19:30'
+    const times = Object.fromEntries(ADAPT_KEYS.map((k) => [k, { at: k === 'tip' ? tipAt : k === 'meals' ? plan.meals : plan[k], why: whyTime(k, plan, habits, timing, eng.bestHour) }]))
+    const notes = []; for (let i = 0; i < days; i++) { const dd = L.addDays(d, -i); const opens = opensOf(S, dd); for (const n of val(S, `nlog:${dd}`) || []) notes.push({ date: dd, at: L.hm(minOf(n.at)), k: n.k, follow: n.follow || false, opened: opens.has(n.id), acted: actedOn(S, n.k, dd, n.at) }) }
+    out({ remindersOn: !!p.reminders?.enabled, times, habits: { ready: habits.ready, snap: habits.snap, train: habits.train, meals: habits.meals, samples: habits.samples, needed: L.HABIT_MIN }, engagement: eng, coachTiming: timing, log: (val(S, 'coach:adapt')?.log || []).slice(-25), notifications: notes }); break
+  }
+  case 'adapt-set': { // adapt-set <photo|workout|streakCheck|tip|meals> <HH:MM[,HH:MM]|off> [--reason R] [--days N]  |  adapt-set clear [--reason R]
+    const reason = flag('reason', ''); const days = flag('days'); const cur = val(S, 'coach:timing') || {}; const at = new Date().toISOString()
+    let next; let entry
+    if (args[0] === 'clear') { next = null; entry = { at, type: 'coach-set', what: 'all', from: cur, to: null, why: reason || 'coach cleared manual times' } }
+    else { const k = args[0]; const v = args[1]; if (!['photo', 'workout', 'streakCheck', 'tip', 'meals'].includes(k) || !v) throw new Error('usage: adapt-set <photo|workout|streakCheck|tip|meals> <HH:MM|off>')
+      if (v !== 'off' && !/^\d\d:\d\d(,\d\d:\d\d)*$/.test(v)) throw new Error('time must be HH:MM')
+      next = { ...cur, reason: reason || cur.reason, setAt: at, ...(days ? { until: L.addDays(today(), +days - 1) } : {}) }
+      if (v === 'off') delete next[k]; else next[k] = k === 'meals' ? v.split(',') : v
+      entry = { at, type: 'coach-set', what: k, from: cur[k] ?? null, to: v === 'off' ? null : next[k], why: reason || 'coach adjustment' } }
+    await put('coach:timing', next); await addAdapt(S, [entry]); out({ timing: next, logged: entry }); break
+  }
+  case 'habits': { if (args.includes('--explain')) { console.error('use: adapt [days]'); } const h = habitsOf(S); if (bool('save')) await put('coach:habits', h); out(h); break }
   case 'tick': {
     // Cheap 15-minute check across all known users. Prints {"work":false} when nothing needs the coach.
     const peek = bool('peek'); const markIdx = args.indexOf('--mark'); const marks = markIdx >= 0 ? args.splice(markIdx).slice(1) : null
@@ -485,13 +559,16 @@ switch (cmd) {
         // only count changes the user made (the coach's own writes are tagged d:'coach')
         const userChanged = changed.filter((k) => !coachWrite(S2, k, since))
         const pend = { meals: Object.keys(S2.state).filter((k) => k.startsWith('day:') && S2.state[k].v).reduce((a, k) => a + (S2.state[k].v.meals || []).filter((m) => m.status === 'pending').length, 0), unverified: unverifiedOf(S2, 7).length, blobs: Object.keys(S2.state).filter((k) => k.startsWith('blob:') && S2.state[k].v && S2.state[k].v.drive?.status !== 'done').length }
+        // which profile fields changed since the last tick (only short hashes are kept on the box, never values)
+        const ph = pfHashes(val(S2, 'profile')); const pchg = u.pf ? PF.filter((k) => u.pf[k] !== ph[k]) : []
+        if (!peek) { u.pf = ph; if (pchg.length) await addAdapt(S2, [{ at: new Date(now).toISOString(), type: 'profile', what: pchg.join(','), why: coachWrite(S2, 'profile', since) ? 'coach edited the profile' : 'user edited the profile: re-plan targets/plan/reminders' }]) }
         u.seen = new Date(now).toISOString()
         const sig = `${pend.meals}/${pend.unverified}/${pend.blobs}`
         if (!userChanged.length && !pend.meals && !pend.unverified) continue
         // the same leftovers the coach already looked at: only retry every 2 hours
         if (!userChanged.length && sig === u.markedSig && now - (u.lastRun ? Date.parse(u.lastRun) : 0) < 2 * 3600_000) continue
         const name = (val(S2, 'profile')?.name || '').split(' ')[0] || null
-        work.push({ u: short, name, changed: userChanged, ...Object.fromEntries(Object.entries(pend).filter(([, v]) => v)), active: !!val(S2, 'train:active') })
+        work.push({ u: short, name, changed: userChanged, ...(pchg.length ? { profile: pchg } : {}), ...Object.fromEntries(Object.entries(pend).filter(([, v]) => v)), active: !!val(S2, 'train:active') })
         if (!peek) { u.claimed = new Date(now).toISOString(); u.sig = sig; await put('coach:lastRun', { at: u.claimed, by: host, state: 'claimed' }) }
       }
       save()
@@ -501,5 +578,5 @@ switch (cmd) {
     break
   }
   default:
-    console.log(`Usage: node coach.mjs <cmd> [--sid FIT-…]\n  keys | dump | get <key> | put <key> <json|@file> | del <key>\n  pending | export-blob <id> <out.jpg> [--thumb] | import-image <file> --kind body|food|scan --date YYYY-MM-DD [--pose front] [--drive-id ID --drive-link URL]\n  mark-drive <blobId> <driveFileId> <link> | meal-update <date> <mealId> <json>\n  note <title> <body> [--kind tip|plan|win|warn] | plan <date> <json|@file> | profile-patch <json>\n  summary [--date] | push <title> <body> [--url #/x] | remind [--dry] | compact [--dry] | gc-blobs [--dry] | purge --yes | new-id\n  unverified [--days 21] | verify <mealId|gymId|snap:DATE> [json] | location-log [days] | patterns [--save] | streaks\n  drive-folders | drive-set <json> | pending-deletions [--purge] | deletion-done <recordId>\n  together | exercises [--q text] [--cat legs|mine] [--custom] [--full] | exercise-add <json> | exercise-del <c-id>\n  sessions [days] [--full] | session <id> | remove-photo <mealId|gymId|session:id|snap:DATE> [blobId] [--reason R] [--reject]\n  tip "<text>" [--title T] [--url #/x] [--now] | engagement [days] | habits [--save]\n  tick [--peek] [--sids A,B] | tick --mark <user…>   (any command: --user <8-char id from tick> instead of --sid)`)
+    console.log(`Usage: node coach.mjs <cmd> [--sid FIT-…]\n  keys | dump | get <key> | put <key> <json|@file> | del <key>\n  pending | export-blob <id> <out.jpg> [--thumb] | import-image <file> --kind body|food|scan --date YYYY-MM-DD [--pose front] [--drive-id ID --drive-link URL]\n  mark-drive <blobId> <driveFileId> <link> | meal-update <date> <mealId> <json>\n  note <title> <body> [--kind tip|plan|win|warn] | plan <date> <json|@file> | profile-patch <json>\n  summary [--date] | push <title> <body> [--url #/x] | remind [--dry] | compact [--dry] | gc-blobs [--dry] | purge --yes | new-id\n  unverified [--days 21] | verify <mealId|gymId|snap:DATE> [json] | location-log [days] | patterns [--save] | streaks\n  drive-folders | drive-set <json> | pending-deletions [--purge] | deletion-done <recordId>\n  together | exercises [--q text] [--cat legs|mine] [--custom] [--full] | exercise-add <json> | exercise-del <c-id> | templates\n  pantry [--date] | pantry-use --recipe <id> | pantry-use '[[seedOrItemId, amount]]' | pantry-set <json> | pantry-del <itemId>\n  sessions [days] [--full] | session <id> | remove-photo <mealId|gymId|session:id|snap:DATE> [blobId] [--reason R] [--reject]\n  tip "<text>" [--title T] [--url #/x] [--now] | engagement [days] | habits [--save] | adapt [days] (alias habits-explain) | adapt-set <kind> <HH:MM|off> [--reason R] [--days N] | adapt-set clear\n  tick [--peek] [--sids A,B] | tick --mark <user…>   (any command: --user <8-char id from tick> instead of --sid)`)
 }

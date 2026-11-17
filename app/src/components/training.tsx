@@ -1,14 +1,15 @@
 // Training mode building blocks: exercise art, tutorial video sheet, and the Start training place/workout picker.
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ChevronLeft, ExternalLink, Clock, Flame } from 'lucide-react'
-import { Sheet, Chip } from './ui'
+import { ChevronLeft, ExternalLink, Clock, Flame, Share2 } from 'lucide-react'
+import { Sheet, Chip, Button, Input } from './ui'
 import { Fx, FX_NAMES, type FxName } from './fx'
 import { useKey } from '@/lib/hooks'
 import { store } from '@/lib/store'
 import { go, toast } from '@/lib/app'
 import { K, uid, today, type Profile } from '@/lib/model'
-import { WORKOUTS, CATS, TK, exById, newSession, yt, type CustomExercise, type Exercise, type Place, type Workout, type ActiveTraining } from '@/lib/training'
+import { WORKOUTS, CATS, TK, exById, newSession, templateToWorkout, yt, type CustomExercise, type Exercise, type Place, type Workout, type WorkoutTemplate, type ActiveTraining } from '@/lib/training'
+import { newTemplate, saveTemplate, shareLink, shareTemplate } from '@/lib/workouts'
 import { cn } from '@/lib/utils'
 
 const art = import.meta.glob('../assets/ex/*.webp', { eager: true, import: 'default' }) as Record<string, string>
@@ -43,13 +44,15 @@ export function VideoSheet({ ex, onClose }: { ex: Exercise | null; onClose: () =
       {ex && (<>
         {ex.video.id ? (
           <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-black">
-            <iframe className="absolute inset-0 h-full w-full" src={`https://www.youtube-nocookie.com/embed/${ex.video.id}?autoplay=1&rel=0&playsinline=1&modestbranding=1`} title={ex.name} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen />
+            {/* The host sends Referrer-Policy: no-referrer; YouTube refuses embeds without a referrer (Error 153), so this iframe opts back in. */}
+            <iframe className="absolute inset-0 h-full w-full" src={`https://www.youtube-nocookie.com/embed/${ex.video.id}?autoplay=1&rel=0&playsinline=1&modestbranding=1&origin=${encodeURIComponent(location.origin)}&widget_referrer=${encodeURIComponent(location.origin + location.pathname)}`} title={ex.name} referrerPolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen data-yt-embed />
           </div>
         ) : (
           <div className="flex flex-col items-center gap-2 rounded-2xl bg-secondary/60 px-4 py-6 text-center"><ExArt id={ex.id} ex={ex} size={96} /><div className="text-[13px] text-muted-foreground">Opens a YouTube search for “{ex.name}” so you can pick a demo.</div></div>
         )}
         {ex.cue && <div className="mt-3 rounded-2xl bg-secondary/70 px-4 py-3 text-[14px] leading-snug">{ex.cue}</div>}
-        <a href={yt(ex.video, ex.name)} target="_blank" rel="noreferrer" className="mb-2 mt-3 flex items-center justify-center gap-2 rounded-2xl bg-card py-3 text-[14px] font-semibold ring-1 ring-border"><ExternalLink size={16} /> {ex.video.id ? `Watch on YouTube · ${ex.video.channel}` : 'Search YouTube'}</a>
+        <a href={yt(ex.video, ex.name)} target="_blank" rel="noreferrer" className="mb-2 mt-3 flex items-center justify-center gap-2 rounded-2xl bg-card py-3 text-[14px] font-semibold ring-1 ring-border"><ExternalLink size={16} /> {ex.video.id ? `Open in YouTube · ${ex.video.channel}` : 'Search YouTube'}</a>
+        {ex.video.id && <div className="mb-2 text-center text-[11.5px] text-muted-foreground">Not playing? Open it in the YouTube app instead.</div>}
       </>)}
     </Sheet>
   )
@@ -59,15 +62,22 @@ export function VideoSheet({ ex, onClose }: { ex: Exercise | null; onClose: () =
 export function StartTrainingSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [place, setPlace] = useState<Place | null>(null)
   const [busy, setBusy] = useState(false)
-  const close = () => { onClose(); setTimeout(() => setPlace(null), 300) }
-  const start = async (w: Workout) => {
+  const [naming, setNaming] = useState<Workout | null>(null); const [name, setName] = useState('')
+  const custom = useCustomEx()
+  const tpls = (useKey<WorkoutTemplate[]>(TK.templates) ?? []).filter((t) => t.place === place).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const close = () => { onClose(); setTimeout(() => { setPlace(null); setNaming(null); setName('') }, 300) }
+  const startOwn = async () => {
+    if (!naming || !place) return
+    const t = newTemplate(name || (place === 'gym' ? 'My gym workout' : 'My home workout'), place)
+    await saveTemplate(t)
+    await start({ ...naming, id: `tpl:${t.id}`, title: t.name, items: [] }, t.id)
+  }
+  const start = async (w: Workout, template?: string) => {
+    if (w.id.endsWith('-own') && !template) { setNaming(w); return }
     if (busy) return
     setBusy(true)
     try {
-      const s = newSession(w, uid(), today())
-      localStorage.setItem(`fc.train.${s.id}`, JSON.stringify(s))
-      await store.put(K.session(s.id), s)
-      await store.put(K.active, { id: s.id, startedAt: s.startedAt, date: s.date } satisfies ActiveTraining)
+      await startSession(w, template, custom)
       close(); go('training')
     } catch (e) { toast((e as Error).message) } finally { setBusy(false) }
   }
@@ -92,6 +102,29 @@ export function StartTrainingSheet({ open, onClose }: { open: boolean; onClose: 
         ) : (
           <motion.div key="list" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="pb-3">
             <p className="mb-3 px-1 text-[14px] text-muted-foreground">{place === 'gym' ? 'Pick a session. Snap a photo during it so your coach can verify the gym, insha Allah.' : 'Pick a session. A quick snap or a line about it is all the proof your coach needs.'}</p>
+            {naming ? (
+              <div className="rounded-[22px] bg-card p-4 ring-1 ring-border" data-name-step>
+                <div className="flex items-center gap-2"><Fx name="train" size={44} /><div><div className="text-[16px] font-bold">Name your workout</div><div className="text-[12.5px] text-muted-foreground">It’s saved so you can repeat it or share it later.</div></div></div>
+                <Input autoFocus className="mt-3" value={name} onChange={(e) => setName(e.target.value)} placeholder={place === 'gym' ? 'e.g. Chest & back, Thursday' : 'e.g. 20-minute bedroom burner'} maxLength={60} data-workout-name onKeyDown={(e) => { if (e.key === 'Enter') void startOwn() }} />
+                <div className="mt-3 flex gap-2"><Button variant="secondary" className="flex-1" onClick={() => setNaming(null)}>Back</Button><Button variant="train" className="flex-[2]" disabled={busy} onClick={startOwn} data-name-start>Start and pick exercises</Button></div>
+              </div>
+            ) : <>
+            {tpls.length > 0 && <>
+              <div className="mb-2 px-1 text-[12.5px] font-semibold text-muted-foreground">Your workouts</div>
+              <div className="mb-3 grid grid-cols-2 gap-2.5">
+                {tpls.map((t) => { const w = templateToWorkout(t); return (
+                  <div key={t.id} className="relative">
+                    <motion.button data-template={t.name} whileTap={{ scale: 0.96 }} disabled={busy} onClick={() => start(w, t.id)} className="flex w-full flex-col items-start rounded-[22px] bg-gradient-to-b from-[var(--train)]/18 to-card p-3 text-left ring-1 ring-[var(--train)]/40">
+                      <Fx name="train" size={48} />
+                      <div className="mt-1 pr-6 text-[15px] font-bold leading-tight">{t.name}</div>
+                      <div className="mt-0.5 text-[11.5px] text-muted-foreground">{w.sub}</div>
+                      <div className="mt-2 flex -space-x-2">{t.items.slice(0, 4).map((x) => <span key={x.id} className="grid h-8 w-8 place-items-center rounded-full bg-secondary ring-2 ring-card"><ExArt id={x.id} size={26} className="drop-shadow-none" /></span>)}</div>
+                    </motion.button>
+                    <ShareButton t={t} className="absolute right-2 top-2" />
+                  </div>) })}
+              </div>
+              <div className="mb-2 px-1 text-[12.5px] font-semibold text-muted-foreground">Suggestions</div>
+            </>}
             <div className="grid grid-cols-2 gap-2.5">
               {list.map((w) => (
                 <motion.button key={w.id} data-workout={w.id} whileTap={{ scale: 0.96 }} disabled={busy} onClick={() => start(w)} className="flex flex-col items-start rounded-[22px] bg-card p-3 text-left ring-1 ring-border active:bg-secondary">
@@ -105,6 +138,7 @@ export function StartTrainingSheet({ open, onClose }: { open: boolean; onClose: 
               ))}
             </div>
             <div className="mt-3 px-1 text-[11.5px] text-muted-foreground">Workouts are suggestions: add or remove any exercise during the session.</div>
+            </>}
           </motion.div>
         )}
       </AnimatePresence>
@@ -112,3 +146,25 @@ export function StartTrainingSheet({ open, onClose }: { open: boolean; onClose: 
   )
 }
 
+
+/** Share a named workout: publishes an anonymous encrypted copy and opens the share sheet (or copies the link). */
+export function ShareButton({ t, className, label }: { t: WorkoutTemplate; className?: string; label?: boolean }) {
+  const [busy, setBusy] = useState(false)
+  const go2 = async (e: React.MouseEvent) => {
+    e.stopPropagation(); if (busy) return
+    if (!t.items.length) { toast('Add some exercises first, then share it'); return }
+    setBusy(true)
+    try { const url = await shareTemplate(t); const r = await shareLink(url, t.name); if (r === 'copied') toast('Link copied. Send it to a friend.'); else if (r === 'failed') toast(url) } catch (er) { toast((er as Error).message) } finally { setBusy(false) }
+  }
+  return label
+    ? <Button size="sm" variant="secondary" onClick={go2} disabled={busy} className={className} data-share-workout={t.name}><Share2 size={14} />{busy ? 'Sharing…' : 'Share'}</Button>
+    : <button aria-label={`Share ${t.name}`} onClick={go2} disabled={busy} data-share-workout={t.name} className={cn('grid h-8 w-8 place-items-center rounded-full bg-background/70 backdrop-blur', className)}><Share2 size={15} /></button>
+}
+
+/** Start locked training mode for a workout (optionally a named template). */
+export async function startSession(w: Workout, template: string | undefined, custom: CustomExercise[]) {
+  const s = { ...newSession(w, uid(), today(), undefined, custom), ...(template ? { template } : {}) }
+  localStorage.setItem(`fc.train.${s.id}`, JSON.stringify(s))
+  await store.put(K.session(s.id), s)
+  await store.put(K.active, { id: s.id, startedAt: s.startedAt, date: s.date } satisfies ActiveTraining)
+}

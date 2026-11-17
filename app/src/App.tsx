@@ -22,6 +22,8 @@ import Training from '@/screens/Training'
 import SnapReview from '@/screens/SnapReview'
 import Streaks from '@/screens/Streaks'
 import Together from '@/screens/Together'
+import Calendar from '@/screens/Calendar'
+import { PENDING, importShared } from '@/lib/workouts'
 import { startTogether } from '@/lib/together'
 import { ensureMorning, refreshPatterns } from '@/lib/live'
 import { signOut, deleting } from '@/lib/account'
@@ -36,7 +38,7 @@ const NAV = [
   { path: 'progress', label: 'Progress', Icon: IcProgress, color: 'var(--violet)' },
   { path: 'more', label: 'More', Icon: IcMore, color: 'var(--gold)' },
 ]
-const MORE_PATHS = ['more', 'budget', 'pantry', 'coach', 'settings', 'together']
+const MORE_PATHS = ['more', 'budget', 'pantry', 'coach', 'settings', 'together', 'calendar']
 
 export default function App() {
   const [sid, setSid] = useState<string | null>(() => localStorage.getItem('fc.sid'))
@@ -45,6 +47,7 @@ export default function App() {
   const [toastMsg, setToast] = useState<string | null>(null)
   const [sheet, setSheet] = useState<SheetState>(null)
   const [forceOnboard, setForceOnboard] = useState(false)
+  const [pendingW, setPendingW] = useState<string | null>(() => localStorage.getItem(PENDING))
   const route = useRoute()
   useStoreVersion()
   const profile = useProfile()
@@ -56,6 +59,9 @@ export default function App() {
     const handle = () => {
       const m = location.hash.match(/join\/([A-Za-z0-9-]+)/)
       if (m && validSyncId(m[1])) { const s = prettySyncId(m[1]); localStorage.setItem('fc.sid', s); setSid(s); history.replaceState(null, '', location.pathname + '#/today'); window.dispatchEvent(new HashChangeEvent('hashchange')) }
+      // #/w/<recordId>~<secret>: a shared workout. Kept until the account is ready (after onboarding if needed), then imported.
+      const w = location.hash.match(/^#\/w\/([^?&#]+)/)
+      if (w) { localStorage.setItem(PENDING, decodeURIComponent(w[1])); history.replaceState(null, '', location.pathname + '#/train'); window.dispatchEvent(new HashChangeEvent('hashchange')); setPendingW(decodeURIComponent(w[1])) }
     }
     handle(); window.addEventListener('hashchange', handle); return () => window.removeEventListener('hashchange', handle)
   }, [])
@@ -100,6 +106,15 @@ export default function App() {
     }
   }, [route.path, route.q.toString()])
   useEffect(() => { if (sid && ready) void ensurePush() }, [sid, ready])
+  // import a shared workout once the account exists and has finished onboarding
+  useEffect(() => {
+    if (!pendingW || !sid || !ready || !synced || !profile?.onboarded) return
+    let live = true
+    importShared(pendingW).then(({ template, existed }) => { if (!live) return; localStorage.removeItem(PENDING); setPendingW(null); toast(existed ? `“${template.name}” is already in your workouts` : `“${template.name}” saved to your workouts`); go('train') })
+      .catch((e) => { if (!live) return; localStorage.removeItem(PENDING); setPendingW(null); toast((e as Error).message) })
+    return () => { live = false }
+  }, [pendingW, sid, ready, synced, profile?.onboarded])
+  useEffect(() => { if (pendingW && (!sid || !profile?.onboarded)) setTimeout(() => toast('Someone shared a workout with you. Set up first and it’s saved to your account.'), 1200) }, [pendingW && !sid])
 
   if (!ready) return <Splash />
   const needsOnboarding = !sid || forceOnboard || (store.status.lastSync !== null || store.has() ? !profile?.onboarded : false)
@@ -110,7 +125,7 @@ export default function App() {
   if (training?.id) return (<><Training key={training.id} /><Toast msg={toastMsg} /></>)
   if (route.path === 'training') { go('train'); return <Splash /> }
   const active = MORE_PATHS.includes(route.path) ? 'more' : ({ gym: 'train', streaks: 'today', snaps: 'progress' } as Record<string, string>)[route.path] ?? route.path
-  const Screen = ({ today: Today, food: Food, train: Train, progress: Progress, snaps: SnapReview, streaks: Streaks, together: Together } as Record<string, unknown>)[route.path] as React.ComponentType<any> ?? More
+  const Screen = ({ today: Today, food: Food, train: Train, progress: Progress, snaps: SnapReview, streaks: Streaks, together: Together, calendar: Calendar } as Record<string, unknown>)[route.path] as React.ComponentType<any> ?? More
   const st = store.status
 
   return (

@@ -36,7 +36,10 @@ On top of that the app runs an **encrypted, event-sourced key/value store**:
 | `account:deleted` | `{at, device}`. Written by Delete account; every device that syncs it signs out. The coach purges everything via `pending-deletions` |
 | `blob:<id>` | `{id, kind body/food/scan/gym/profile, chunks[], thumb[], w, h, bytes, date, pose, drive:{status pending/done, fileId, link}}` |
 | `scans` | BodyScan[] `{id,date,weightKg,bodyFatPct,muscleKg,visceral,waistCm,bmr,waterPct,photo}` |
-| `pantry` | `{fridge:[{id,item,qty,added}], mum:[{date,dish}], notes}` |
+| `pantry` | `{fridge: PantryItem[] (every place, despite the name), mum:[{date,dish}], notes?, seeded?}`. PantryItem `{id, item, added, amount?, unit? pcs/g/kg/ml/l/loaf/can/pack/cup, where? fridge/cupboard/freezer, seed? (id from `SEEDS` in `app/src/lib/pantry.ts`: eggs, aish, foul, cheese, rice, yoghurt, chicken, tuna, tomatoes, …), photo? (blob id, kind `pantry`), low? (user flagged), qty? (legacy text), updatedAt?, usedAt?}`. Recipes and stock maths live in `pantry.ts` (`RECIPES`, `canMake`, `useItems`), shared by the app, the in-app planner and coach.mjs |
+| `ex:templates` | named workouts `[{id: t-…, name, place inside/gym, items:[{id, name, kind, sets, reps?, sec?, min?, rest?, cue?, video?, cat?}], createdAt, updatedAt, share? (share token, see **Shared workouts**), imported? {from: share record id, at}}]`. Created by **Build your own** (the name comes first) and kept in step with that session's exercise list; shared workouts land here too |
+| `coach:timing` | coach overrides for reminder times `{photo?, workout?, streakCheck?, tip?, meals?: ['HH:MM'], off?: [kinds], until?: date, reason, at}`. Applied by `applyTiming` in `logic.ts` (app and coach). Set with `adapt-set` |
+| `coach:adapt` | adaptive-timing change log `{log: [{at, type baseline/shift/coach-set/profile, what, from, to, why}] (last 80), last: {kind: time}}`. Written by `remind`/`tick` whenever a reminder time moves, and when the user edits their profile |
 | `exp:YYYY-MM` | manual expenses `[{id,date,amount,cat out/groceries/other,note}]` (meal costs are counted automatically) |
 | `coach:notes` | last 30 `{id,date,title,body,kind tip/plan/win/warn}`; newest shows on Today |
 | `push:<deviceId>` | `{sub (PushSubscription JSON), ua, at, tz}`. The app re-subscribes on launch when the subscription was made with an old VAPID key |
@@ -90,6 +93,9 @@ Uses the here.now owner API with the key in `~/.herenow/config.json`. All output
 * Read: `keys`, `dump`, `get <key>`, `summary [--date D]` (profile, day log, eaten totals, plan, pantry, body, scans, expenses, plus `training {active, sessions (7 days)}`, `together` (couple/family brief), `engagement` (7 days), `lastRun`)
 * Together: `together` → `{sex, canLink, requests:[{name, sex, at}], couple:{status, name, sex, since, iShare, partner: their shared snapshot}, family:{name, owner, iShare, members:[snapshots]}}`. Images are shown as `"image"`; codes are never printed.
 * Exercises: `exercises [--q text] [--cat chest|…|sports|mine] [--custom] [--full] [--limit N]` (catalogue plus the user's own; works without `--sid` for the catalogue only), `exercise-add '<json>'` (upsert into `ex:custom`; needs `name` and `kind`), `exercise-del <c-id>`. `summary.training.customExercises` lists the user's own.
+* Pantry (meals from what is at home): `pantry [--date D]` → `{atHome, where, items:[{id,item,text,where,low,out}], low, finished, canMake:[recipes with kcal/protein], almost:[recipes missing one thing], mum, notes}`; `pantry-use --recipe <id>` or `pantry-use '[["eggs",3],["<itemId>",0.2]]'` (takes stock off, returns what ran low); `pantry-set '{"item":"Eggs","amount":12,"unit":"pcs"}'` (upsert by id, then by name); `pantry-del <itemId>`.
+* Named workouts: `templates` → the user's `ex:templates` (name, place, items, shared?, imported?).
+* Adaptive timing: `adapt [days=14]` (alias `habits-explain`) → today's reminder times with the reason for each (`fixed`, `patterns`, `habit (n samples)`, `coach override until …`), learned habits, engagement, the `coach:adapt` log and every recent send with opened/acted. `adapt-set <photo|workout|streakCheck|tip|meals> <HH:MM[,HH:MM]|off> --reason "…" [--days N]` writes `coach:timing` and logs a `coach-set` entry; `adapt-set clear --reason "…"` removes the overrides. Always give a reason; the app shows it.
 * Training: `sessions [days=14] [--full]` (newest first, with status active/pending/verified/rejected, sets, volume, proof), `session <id>` (one session with every exercise and set)
 * Any command accepts `--user <8-char id>` (from `tick` output) instead of `--sid`, so routine logs never contain Sync IDs.
 * Hourly sync job:
@@ -118,9 +124,19 @@ Uses the here.now owner API with the key in `~/.herenow/config.json`. All output
 * A user handled less than **10 minutes** ago (box-local `~/.fitness-coach/tick.json` or the shared `coach:lastRun`) is skipped. Reporting a user claims it for 10 minutes (`coach:lastRun.state = claimed`).
 * When finished with a user: `tick --mark <u>` (stamps `coach:lastRun` = done; the app timer uses it).
 * `--peek` reads without sending, claiming or saving. `--sids A,B` overrides the user list (tests with throwaway IDs).
+* A work entry can carry `profile: ["weightKg","weekPattern",…]` when the user edited their profile since the last tick (field-level hashes in `tick.json`). Re-plan targets when body fields changed; an adapt `profile` entry is logged automatically.
 Routine prompt: run `tick`; if `work` is false, stop. Otherwise for each user: `pending --user <u>` / `unverified --user <u>` → Drive upload, verify / remove-photo, optional `tip`, then `tick --mark <u>`.
 
-Notification deep links: `#/today`, `#/today?train=1` (opens Start training: place → workout), `#/food?add=1` (opens log sheet), `#/progress?photo=1` (opens daily snap), `#/train` (records), `#/train?s=<sessionId>` (one session), `#/train?d=<date>` (one day), `#/streaks`, `#/snaps` (snap review).
+Notification deep links: `#/today`, `#/today?train=1` (opens Start training: place → workout), `#/food?add=1` (opens log sheet), `#/progress?photo=1` (opens daily snap), `#/train` (records), `#/train?s=<sessionId>` (one session), `#/train?d=<date>` (one day), `#/streaks`, `#/snaps` (snap review), `#/calendar?d=<date>` (detailed day: places with times, meals, sessions, snaps, expenses, plan, coach notes), `#/pantry`, `#/w/<recordId>~<secret>` (shared workout import).
+
+## Shared workouts
+* **Share** on a named workout (Train → Your workouts, or the Start sheet) creates one `ops` record: a random 16-char secret → `deriveSpace('workout', secret)` (60k PBKDF2, salt `fc-workout-v1`) gives the owner hash and AES key. Payload `{k:'workout', v:{v:1, name, place, items, sharedAt}}`: no name, Sync ID, owner or photos of the sharer. The template stores `share` = `recordId~secret`; the same link is reused until the workout changes.
+* Link: `<site>/#/w/<recordId>~<secret>`. Shared with the Web Share API, else copied to the clipboard.
+* Opening it: the app saves the token (`localStorage fc.pendingWorkout`), fetches `./.herenow/data/ops/<recordId>` (public read), checks the owner hash matches the secret, decrypts, and adds it to `ex:templates` with `imported.from` (opening twice does not duplicate). Custom exercises in it are copied into the recipient's `ex:custom`. With no account the recipient sees the welcome screen and a toast; the import runs straight after onboarding.
+* The record is not tied to anyone, so `compact`/`purge` of a user leaves shares alone; delete one with the owner API if ever needed.
+
+## Videos
+Exercise videos are `youtube-nocookie` embeds. The site sends `Referrer-Policy: no-referrer`, which makes YouTube refuse the embed with **Error 153** in installed PWAs; the iframe therefore sets `referrerPolicy="strict-origin-when-cross-origin"` plus `origin`/`widget_referrer` params. Every sheet also has **Open in YouTube**. Check all stored ids with `node scripts/check_videos.mjs` (oEmbed; prints bad ids).
 
 ## Push notifications
 VAPID keys: `~/.fitness-coach/vapid.json` (private; public key is baked into the app). here.now cannot run server code or cron, so pushes are

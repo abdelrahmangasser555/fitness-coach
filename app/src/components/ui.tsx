@@ -3,8 +3,8 @@ import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { type ReactNode, type ButtonHTMLAttributes, type InputHTMLAttributes, useEffect } from 'react'
 
-export function Card({ className, children, onClick }: { className?: string; children: ReactNode; onClick?: () => void }) {
-  return <div onClick={onClick} className={cn('rounded-[22px] bg-card p-4 shadow-[0_1px_0_rgba(255,255,255,0.03)_inset] ring-1 ring-border', onClick && 'cursor-pointer active:scale-[0.99] transition-transform', className)}>{children}</div>
+export function Card({ className, children, onClick, ...rest }: { className?: string; children: ReactNode; onClick?: () => void } & { [k: `data-${string}`]: string | number | boolean | undefined }) {
+  return <div {...rest} onClick={onClick} className={cn('rounded-[22px] bg-card p-4 shadow-[0_1px_0_rgba(255,255,255,0.03)_inset] ring-1 ring-border', onClick && 'cursor-pointer active:scale-[0.99] transition-transform', className)}>{children}</div>
 }
 export function SectionTitle({ children, action, sub }: { children: ReactNode; action?: ReactNode; sub?: ReactNode }) {
   return (

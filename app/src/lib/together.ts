@@ -188,7 +188,8 @@ let timer: number | undefined
 export function startTogether() {
   if (timer) return
   const run = () => { if (document.visibilityState === 'visible') void tick().catch(() => {}) }
-  setTimeout(run, 2500); timer = window.setInterval(run, 60_000)
+  setTimeout(run, 2500); timer = window.setInterval(run, 30_000)
+  document.addEventListener('visibilitychange', run)
 }
 
 // ---------------- actions ----------------

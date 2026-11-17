@@ -25,15 +25,37 @@ with sync_playwright() as p:
     D, M, O = login(b, 'demo'), login(b, 'mariam'), login(b, 'omar')
     cd, cm, co = code_of(D), code_of(M), code_of(O); print('codes', cd, cm, co)
     shot(D, 'together-top')
+    if step == 'couple2':
+        D.reload(); time.sleep(10); go(D, 'today', 6); shot(D, 'couples-today')
+        h = D.locator('text=Head-to-head').first
+        if h.count(): h.scroll_into_view_if_needed(); D.evaluate('scrollBy(0,-60)'); time.sleep(0.6)
+        shot(D, 'head-to-head'); D.evaluate('scrollBy(0, 700)'); time.sleep(0.5); shot(D, 'head-to-head-2')
+        D.evaluate('scrollTo(0, document.body.scrollHeight)'); time.sleep(0.5); shot(D, 'couples-shared-details')
+        go(M, 'together', 4); t = M.locator('text=Partner privacy').first
+        if t.count(): t.scroll_into_view_if_needed(); M.evaluate('scrollBy(0,-80)'); time.sleep(0.5)
+        shot(M, 'privacy-toggles')
+    if step in ('all', 'privacy'):
+        go(M, 'together', 4); t = M.locator('text=Partner privacy').first; t.scroll_into_view_if_needed(); M.evaluate('scrollBy(0, 330)'); time.sleep(0.4)
+        # couple rows: 0 streaks, 1 gym, 2 food, 3 location, 4 snaps, 5 weight -> make sure: streaks on, food off, snaps+weight on
+        want = {0: True, 2: False, 4: True, 5: True}
+        for i, on in want.items():
+            sw = M.locator('[role=switch]').nth(i)
+            if (sw.get_attribute('aria-checked') == 'true') != on: sw.click(); time.sleep(1.5)
+        time.sleep(4); M.locator('text=Partner privacy').first.scroll_into_view_if_needed(); M.evaluate('scrollBy(0,-10)'); time.sleep(0.5); shot(M, 'privacy-toggles')
+        time.sleep(4); D.reload(); time.sleep(12); go(D, 'today', 4)
+        x = D.locator('text=latest snap').first; time.sleep(0)
+        if x.count(): x.scroll_into_view_if_needed(); D.evaluate('scrollBy(0,-120)'); time.sleep(0.5)
+        else: print('no partner snap card')
+        shot(D, 'privacy-effect')
     if step in ('all', 'couple'):
         # same-gender: demo (male) -> omar (male)
         D.fill('input[placeholder="FC-XXXXX-XXXXX"]', co); D.get_by_role('button', name=re.compile('Link partner')).click(); time.sleep(6)
         D.locator('input[placeholder="FC-XXXXX-XXXXX"]').scroll_into_view_if_needed(); shot(D, 'same-gender-reject')
         print('reject text:', D.inner_text('body')[:0] or [l for l in D.inner_text('body').split('\n') if 'man and a woman' in l or 'same' in l.lower()][:2])
         D.fill('input[placeholder="FC-XXXXX-XXXXX"]', cm); D.get_by_role('button', name=re.compile('Link partner')).click(); time.sleep(6)
-        go(M, 'today', 8); shot(M, 'request-banner')
+        go(M, 'today', 3); M.get_by_role('button', name=re.compile('Accept')).first.wait_for(timeout=60000); time.sleep(1); shot(M, 'request-banner')
         M.get_by_role('button', name=re.compile('Accept')).first.click(); time.sleep(8)
-        go(M, 'today', 10); go(D, 'today', 12)
+        go(M, 'today', 10); D.reload(); time.sleep(10); close_modal(D); go(D, 'today', 6)
         shot(D, 'couples-today')
         h = D.locator('text=Head-to-head').first
         if h.count(): h.scroll_into_view_if_needed(); D.evaluate('scrollBy(0,-60)'); time.sleep(0.6)

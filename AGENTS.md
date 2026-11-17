@@ -424,3 +424,36 @@ Visual regression is manual: compare new files in `screenshots/` with the ones a
 5. Deploy only with `scripts/deploy.mjs`.
 6. If you change storage keys, streak rules, or CLI commands, update `COACH_API.md` in the same change.
 7. When in doubt about product behaviour, look at the live app and at `screenshots/` rather than inventing a new pattern.
+
+## Phase B status / what's left (couples & family mode) — 17 Nov 2026
+
+**Shipped and live** (deployed with `node scripts/deploy.mjs app/dist blissful-sonnet-qjq8`):
+- `app/src/lib/together.ts`: partner code `FC-XXXXX-XXXXX` (a one-way hash of the Sync ID, so the Sync ID is never shared). It also covers the encrypted shared spaces `card:<code>`, `inbox:<code>` and `circle:<secret>` in the `ops` collection, privacy-filtered `share:<code>` snapshots, the sync tick (every 30 s and when the page becomes visible), and link, accept, decline, unlink, family create, join and leave.
+- `app/src/components/together.tsx` and `screens/Together.tsx` (More → Couples & family):
+  - CoupleBoard (me on the left, VS badge, partner on the right, crown for the weekly leader).
+  - Head-to-head tug-of-war bars, week strips and RequestBanner.
+  - FamilyWheel, MemberCard, privacy toggles, and the "Name your AI coach" setting.
+- Today switches to the couple layout when a couple is active. It shows the family wheel when a family has more than one member.
+- The coach name shows on the Today coach note and in Coach notes.
+- Couples must be one man and one woman, and both profiles need `sex` set. Same-gender pairs get a polite message.
+- Deleting an account calls `leaveAll()` first.
+- New art: fx `vs`, `lock`, `link`, `rope`; characters `couple` and `family`.
+- `lib/logic.ts` has `weekScore` (3 points per verified gym day, plus 1 per verified snap day, plus 1 per food day at or under 105% of target, counting Saturday to today), `calString` and `coupleAllowed`.
+- Fixed bug: a 12-character FC code was being parsed as a bare Sync ID. The prefix now decides.
+
+**Verified on the live site using only demo and throwaway IDs** (`scripts/verify_phase_b.py`, screenshots `screenshots/b-*.png`):
+- The same-gender rejection works.
+- A link request is sent and accepted.
+- The couples Today screen and head-to-head show from both sides.
+- Privacy toggles work: turning food off shows "Food private" to the partner, and turning snaps and weight on shows them.
+
+**Untested / left to do:**
+1. The family flow (create a family, have two more members join, the wheel, member cards, per-member coach names) is built but the end-to-end run was cut short. Run `python3 scripts/verify_phase_b.py family`. The throwaway IDs are in `/tmp/{demo,mariam,omar}-sid` and may be gone; if so, create new ones with `coach.mjs new-id`.
+2. `scripts/coach.mjs` still needs:
+   - A `together` command that computes the share code and decrypts the card, inbox, couple circle and family circle (same `deriveSpace` as `lib/crypto.ts`; Node can `import('../app/src/lib/crypto.ts')`).
+   - A `together` block in `summary`.
+   - `pending-deletions --purge` should also delete the user's card, inbox and `share:` records.
+3. `COACH_API.md`: add a Together section covering spaces, keys, privacy defaults, the week score, couple rules, the coach name and a security note. Anyone who knows both FC codes can derive the couple circle key, so share codes should be treated as semi-private.
+4. Routine prompts should include partner and family context and write notes in the user's coach name.
+5. Gasser's real profile has no couple or family yet. He needs `sex` set in the profile before he can link.
+6. Couples Today has not been checked on a real phone. The flow has not been checked with more than two devices, or when a partner unlinks and links again.

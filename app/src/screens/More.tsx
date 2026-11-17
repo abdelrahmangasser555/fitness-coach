@@ -11,7 +11,7 @@ import { applyTheme, getDay, getTheme, go, money, toast, updateProfile, useProfi
 import { store } from '@/lib/store'
 import { enablePush, disablePush, localNotify, pushSupport } from '@/lib/push'
 import { K, addDays, autoTargets, fmtDate, uid, type CoachNote, type Expense, type Pantry } from '@/lib/model'
-import { cn } from '@/lib/utils'
+import { cn, coachLabel } from '@/lib/utils'
 
 type Props = { path: string; onRerunSetup?: () => void; onSignOut?: () => void }
 
@@ -145,7 +145,7 @@ function Coach() {
   const cn2 = p?.coachName
   return (
     <div>
-      <Back title={cn2 ? `Coach ${cn2}` : 'Coach notes'} fx="app" />
+      <Back title={cn2 ? coachLabel(cn2) : 'Coach notes'} fx="app" />
       {!cn2 && <button onClick={() => go('together')} className="mt-2 text-[12.5px] font-semibold text-[var(--gold)]">Give your coach a name →</button>}
       {notes.length ? <div className="mt-4 space-y-2">{notes.slice().reverse().map((n) => (
         <Card key={n.id}><div className="flex items-center gap-2"><Chip tone={n.kind === 'win' ? 'fuel' : n.kind === 'warn' ? 'gold' : n.kind === 'plan' ? 'train' : 'violet'}>{n.kind ?? 'tip'}</Chip><span className="text-[12px] text-muted-foreground">{cn2 ? `${cn2} · ` : ''}{fmtDate(n.date, { weekday: 'short', day: 'numeric', month: 'short' })}</span></div><div className="mt-1.5 font-semibold">{n.title}</div><div className="mt-1 whitespace-pre-line text-[14px] text-muted-foreground">{n.body}</div></Card>

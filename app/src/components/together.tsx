@@ -6,7 +6,7 @@ import { Card, Button, Chip } from './ui'
 import { Fx, type FxName } from './fx'
 import { Avatar } from './avatar'
 import { charSrc } from './char'
-import { cn } from '@/lib/utils'
+import { cn, coachLabel } from '@/lib/utils'
 import { go, toast } from '@/lib/app'
 import { acceptRequest, declineRequest, type Req, type Share } from '@/lib/together'
 import { addDays } from '@/lib/logic'
@@ -222,7 +222,7 @@ export function MemberCard({ s }: { s: Share }) {
         <div className="relative flex flex-col items-center">
           <ShareAvatar s={s} size={88} ring="var(--violet)" />
           <div className="mt-2 text-[22px] font-bold">{s.name}</div>
-          <div className="mt-0.5 flex items-center gap-1.5 text-[12.5px] text-muted-foreground"><Fx name="app" size={18} />Coach {s.coachName || 'Coach'}</div>
+          <div className="mt-0.5 flex items-center gap-1.5 text-[12.5px] text-muted-foreground"><Fx name="app" size={18} />{coachLabel(s.coachName)}</div>
           {s.location?.now && <Chip className="mt-2"><span className="flex items-center gap-1"><Fx name={LOC[s.location.now][0]} size={16} />{LOC[s.location.now][1]} since {hm(s.location.since)}</span></Chip>}
         </div>
         {st ? (

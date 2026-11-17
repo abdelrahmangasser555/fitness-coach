@@ -460,13 +460,12 @@ Visual regression is manual: compare new files in `screenshots/` with the ones a
 - The couples Today screen and head-to-head show from both sides.
 - Privacy toggles work: turning food off shows "Food private" to the partner, and turning snaps and weight on shows them.
 
-**Untested / left to do:**
-1. The family flow (create a family, have two more members join, the wheel, member cards, per-member coach names) is built but the end-to-end run was cut short. Run `python3 scripts/verify_phase_b.py family`. The throwaway IDs are in `/tmp/{demo,mariam,omar}-sid` and may be gone; if so, create new ones with `coach.mjs new-id`.
-2. `scripts/coach.mjs` still needs:
-   - A `together` command that computes the share code and decrypts the card, inbox, couple circle and family circle (same `deriveSpace` as `lib/crypto.ts`; Node can `import('../app/src/lib/crypto.ts')`).
-   - A `together` block in `summary`.
-   - `pending-deletions --purge` should also delete the user's card, inbox and `share:` records.
-3. `COACH_API.md`: add a Together section covering spaces, keys, privacy defaults, the week score, couple rules, the coach name and a security note. Anyone who knows both FC codes can derive the couple circle key, so share codes should be treated as semi-private.
-4. Routine prompts should include partner and family context and write notes in the user's coach name.
-5. Gasser's real profile has no couple or family yet. He needs `sex` set in the profile before he can link.
-6. Couples Today has not been checked on a real phone. The flow has not been checked with more than two devices, or when a partner unlinks and links again.
+**Done 17 Nov 2026 (second pass):**
+- Family flow verified end to end with demo + throwaway IDs (`verify_phase_b.py family`): create, join, wheel, member cards, coach names. Screens `b-family-*.png`.
+- `coach.mjs together`, a `together` block in `summary`, and `pending-deletions --purge` / `purge --yes` also delete the card, inbox, `share:` records and sent requests. COACH_API.md has a Together section with the semi-private code note.
+- The Together screen asks for Male / Female inline when `sex` is missing. "Coach Coach Salma" double prefix fixed (`coachLabel`).
+
+**Still open:**
+1. Gasser's real profile has no `sex` yet; he sets it in More → Couples & family (or Settings → Edit) before linking. Nobody touched his account during testing.
+2. Couples Today not checked on a real phone, with more than two devices, or after unlink + relink.
+3. Real push delivery after the VAPID rotation is unverified (Playwright Chrome refuses push registration); signing with the new keys was checked offline.

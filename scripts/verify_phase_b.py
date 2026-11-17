@@ -79,7 +79,10 @@ with sync_playwright() as p:
             D.locator('input[placeholder$="family"]').fill('The Gassers'); D.get_by_role('button', name=re.compile('Create')).click(); time.sleep(6)
         fam = re.search(r'FAM-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}', D.inner_text('body')).group(0); print('family', fam)
         for X in (M, O):
-            go(X, 'together', 3); X.fill('input[placeholder="FAM-XXXX-XXXX-XXXX"]', fam); X.get_by_role('button', name='Join').click(); time.sleep(6)
+            go(X, 'together', 3)
+            if X.locator('input[placeholder="FAM-XXXX-XXXX-XXXX"]').count():
+                X.fill('input[placeholder="FAM-XXXX-XXXX-XXXX"]', fam); X.get_by_role('button', name='Join').click(); time.sleep(6)
+            else: print('already in a family')
         go(M, 'today', 8); go(O, 'today', 8); go(D, 'together', 10)
         t = D.locator('text=Family mode').first
         if t.count(): t.scroll_into_view_if_needed(); D.evaluate('scrollBy(0,-60)'); time.sleep(0.5)

@@ -1,3 +1,4 @@
+import { coachLabel } from '@/lib/utils'
 import { motion } from 'framer-motion'
 import { ChevronRight, Repeat, Sparkles, Info } from 'lucide-react'
 import { useState } from 'react'
@@ -70,10 +71,9 @@ export default function Today() {
       <div className="flex items-center gap-3 pt-1">
           <button onClick={() => go('settings')} aria-label="Profile"><Avatar id={p.avatar} sex={p.sex} size={52} ring="var(--gold)" /></button>
           <div className="min-w-0 flex-1">
-            <div className="text-[12.5px] font-medium uppercase tracking-wide text-muted-foreground">{fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+            <div className="flex items-center gap-2"><span className="truncate text-[12.5px] font-medium uppercase tracking-wide text-muted-foreground">{fmtDate(date, { weekday: 'short', day: 'numeric', month: 'short' })}</span><CoachTimer /></div>
             <h1 className="truncate text-[27px] font-bold leading-tight tracking-tight">{greet}{p.name ? `, ${p.name.split(' ')[0]}` : ''}</h1>
           </div>
-          <CoachTimer className="self-start" />
         </div>
         {tv.couple?.status === 'pending' && <button onClick={() => go('together')} className="mt-3 flex w-full items-center gap-2 rounded-2xl bg-secondary/70 px-3 py-2 text-left text-[12.5px] text-muted-foreground"><Fx name="link" size={22} />Waiting for {tv.couple.name ?? 'your partner'} to accept your link…</button>}
         <StreakPanel s={streaks} />
@@ -138,7 +138,7 @@ export default function Today() {
         <Card className="mt-3" onClick={() => go('coach')}>
           <div className="flex items-start gap-3">
             <Fx name="app" size={40} />
-            <div className="min-w-0 flex-1"><div className="flex items-center gap-2"><span className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">{p.coachName ? `Coach ${p.coachName}` : 'Coach'}</span><span className="text-[11px] text-muted-foreground">{fmtDate(note.date)}</span></div><div className="mt-0.5 font-semibold">{note.title}</div><div className="mt-0.5 line-clamp-3 text-[13.5px] text-muted-foreground">{note.body}</div></div>
+            <div className="min-w-0 flex-1"><div className="flex items-center gap-2"><span className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">{coachLabel(p.coachName)}</span><span className="text-[11px] text-muted-foreground">{fmtDate(note.date)}</span></div><div className="mt-0.5 font-semibold">{note.title}</div><div className="mt-0.5 line-clamp-3 text-[13.5px] text-muted-foreground">{note.body}</div></div>
           </div>
         </Card>
       )}

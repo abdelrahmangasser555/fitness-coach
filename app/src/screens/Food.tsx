@@ -92,8 +92,9 @@ export default function Food() {
         {open && (<div>
           {open.photo && <Thumb id={open.photo} variant="full" className="w-full rounded-3xl" />}
           <div className="mt-3 flex flex-wrap gap-1.5"><Chip><Src s={open.source} /></Chip>{open.place && <Chip>{open.place}</Chip>}{!!open.cost && <Chip tone="gold">{money(open.cost)}</Chip>}<VBadge state={mealV(open)} />{open.confidence && mealV(open) === 'verified' && <Chip>Confidence {open.confidence}</Chip>}</div>
-          {mealV(open) === 'pending' && <p className="mt-2 text-[12.5px] text-muted-foreground">{open.userEntered ? 'Your numbers are shown but unverified. ' : ''}Your coach will review the photo and confirm the calories within the hour.</p>}
+          {mealV(open) === 'pending' && <p className="mt-2 text-[12.5px] text-muted-foreground">{open.userEntered ? 'Your numbers are shown but unverified. ' : ''}Your coach will review the photo and confirm the calories shortly.</p>}
           {open.rejected && open.reviewNote && <p className="mt-2 text-[12.5px] text-destructive">{open.reviewNote}</p>}
+          {open.photoRemoved && <p className="mt-2 rounded-xl bg-secondary px-3 py-2 text-[12.5px] text-muted-foreground">Your coach removed the photo on this entry{open.photoRemoved.reason ? `: ${open.photoRemoved.reason}` : '.'} Add a photo of the food itself so it can be verified.</p>}
           {open.text && open.text !== open.title && <p className="mt-3 text-[14px] text-muted-foreground">{open.text}</p>}
           <div className="mt-4 grid grid-cols-5 gap-2 text-center">
             {([['kcal', open.kcal, 'var(--move)'], ['P', open.protein, 'var(--fuel)'], ['C', open.carbs, 'var(--train)'], ['F', open.fat, 'var(--gold)'], ['Fib', open.fibre, 'var(--violet)']] as const).map(([l, v, c]) => (

@@ -1,3 +1,4 @@
+import { coachLabel } from '@/lib/utils'
 // Couples & family settings: partner code, link / accept / unlink, family create / join / leave,
 // per-mode privacy toggles, and naming your own AI coach.
 import { useEffect, useState } from 'react'
@@ -93,7 +94,7 @@ export default function Together() {
           <div className="flex items-center justify-between"><div><div className="text-[16px] font-bold">{tv.family.name}</div><div className="text-[12px] text-muted-foreground">{tv.family.members.length} member{tv.family.members.length === 1 ? '' : 's'}</div></div>
             <Button size="sm" variant="secondary" onClick={() => copy(tv.family!.code, 'Family code')}><Copy size={14} /> {tv.family.code}</Button></div>
           <div className="no-scrollbar mt-3 flex gap-3 overflow-x-auto">
-            {tv.family.members.map((m) => <div key={m.code} className="flex w-16 shrink-0 flex-col items-center"><ShareAvatar s={m} size={52} /><span className="mt-1 max-w-full truncate text-[11.5px]">{m.code === tv.code ? 'You' : m.name.split(' ')[0]}</span><span className="max-w-full truncate text-[10px] text-muted-foreground">Coach {m.coachName || '—'}</span></div>)}
+            {tv.family.members.map((m) => <div key={m.code} className="flex w-16 shrink-0 flex-col items-center"><ShareAvatar s={m} size={52} /><span className="mt-1 max-w-full truncate text-[11.5px]">{m.code === tv.code ? 'You' : m.name.split(' ')[0]}</span><span className="max-w-full truncate text-[10px] text-muted-foreground">{m.coachName ? coachLabel(m.coachName) : 'Coach —'}</span></div>)}
           </div>
           <Button size="sm" variant="ghost" className="mt-2" onClick={async () => { if (confirm(`Leave ${tv.family!.name}?`)) { await leaveFamily(); toast('You left the family') } }}><LogOut size={14} /> Leave family</Button>
         </Card>

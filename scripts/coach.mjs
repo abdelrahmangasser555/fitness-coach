@@ -116,7 +116,7 @@ function unverifiedOf(S, days = 21) {
   const from = L.addDays(today(), -days); const items = []
   for (const k of dayKeys(S)) { const d = k.slice(4); if (d < from) continue; const v = S.state[k].v
     for (const m of v.meals || []) if (L.mealV(m) === 'pending') items.push({ id: m.id, type: 'meal', date: d, title: m.title, text: m.text, photo: m.photo, userEntered: !!m.userEntered, kcal: m.kcal, protein: m.protein, source: m.source, place: m.place, time: m.time })
-    for (const g of v.gym || []) if (L.reviewV(g) === 'pending') items.push({ id: g.id, type: 'gym', date: d, at: g.at, photo: g.photo, endedAt: g.endedAt, minutes: g.minutes }) }
+    for (const g of v.gym || []) if (!g.session && L.reviewV(g) === 'pending') items.push({ id: g.id, type: 'gym', date: d, at: g.at, photo: g.photo, endedAt: g.endedAt, minutes: g.minutes }) }
   for (const k of Object.keys(S.state).filter((k) => k.startsWith('body:') && S.state[k].v).sort()) { const b = S.state[k].v; if (b.date < from) continue
     if (b.photos?.length && L.reviewV(b) === 'pending') items.push({ id: `snap:${b.date}`, type: 'snap', date: b.date, photos: b.photos, weightKg: b.weightKg, waistCm: b.waistCm }) }
   for (const x of sessionsOf(S, days)) if (x.endedAt && T.sessionV(x) === 'pending') items.push({ id: `session:${x.id}`, type: 'session', date: x.date, place: x.place, title: x.title, minutes: x.minutes, photos: x.proof?.photos ?? [], text: x.proof?.text || null, ...T.sessionStats(x) })
@@ -247,6 +247,7 @@ async function runReminders(S, { dry = false, force = false, tipNow = false } = 
     ['streak', plan.streakCheck, gymRisk || snapRisk, 'Streak at risk 🔥', gymRisk ? `Your ${st.gym.days}-day gym streak ends tonight. A quick session at home still counts.` : `Your ${st.snap.days}-day snap streak ends at midnight. One photo saves it.`, gymRisk ? '#/today?train=1' : '#/progress?photo=1', 'icons/n-workout.png'],
     ...(plan.meals || []).map((m, i) => [`meal${i}`, m, !(day.meals || []).some((x) => Math.abs(minOf(x.time) - (+m.slice(0, 2) * 60 + +m.slice(3))) < 150), 'Log your meal 🍽️', 'Just snap what you ate. I’ll count it.', '#/food?add=1', 'icons/n-food.png'])]
   const opens = opensOf(S, d); const subs = Object.keys(S.state).filter((k) => k.startsWith('push:') && S.state[k].v).map((k) => [k, S.state[k].v])
+  if (!subs.length && !dry) return { now: t, date: d, devices: 0, plan, sent: [], note: 'no devices subscribed' }
   const res = []; const log = val(S, `nlog:${d}`) || []
   const send = async (k, title, body2, url, icon, follow) => {
     const n = nid(); const at = new Date().toISOString()
@@ -412,7 +413,7 @@ switch (cmd) {
   case 'session': { const x = val(S, args[0].startsWith('session:') ? args[0] : `session:${args[0]}`); if (!x) throw new Error('no such session'); out(sessionBrief(x)); break }
   case 'remove-photo': {
     // Remove an image that should not be there (a selfie in a food entry, a random picture as gym proof). Deletes the blob entirely.
-    const [id, only] = args; const reason = flag('reason', 'Not a photo of this entry'); const reject = bool('reject')
+    const reason = flag('reason', 'Not a photo of this entry'); const reject = bool('reject'); const [id, only] = args
     const f = findItem(S, id); if (!f) throw new Error(`no meal, session:<id> or snap:<date> with id ${id}`)
     const now = new Date().toISOString(); let ids = []
     if (f.type === 'meal') ids = [f.item.photo].filter(Boolean)
@@ -451,8 +452,8 @@ switch (cmd) {
       const done = []
       for (const sid of users) { const kk = await keys(sid); if (!marks.some((m) => kk.owner.startsWith(m) || canon(m) === canon(sid))) continue
         SID = sid; K = kk; const at = new Date().toISOString(); await put('coach:lastRun', { at, by: host, state: 'done' })
-        const u = (ts.users[kk.owner] ||= {}); u.lastRun = at; u.claimed = null; done.push(kk.owner.slice(0, 8)) }
-      save(); out({ marked: done }); break
+        const u = (ts.users[kk.owner] ||= {}); u.lastRun = at; u.claimed = null; u.markedSig = u.sig; done.push(kk.owner.slice(0, 8)) }
+      save(); console.log(JSON.stringify({ marked: done })); break
     }
     if (!peek) { try { const fd = fs.openSync(LOCK, 'wx'); fs.writeSync(fd, String(Date.now())); fs.closeSync(fd) } catch { const age = Date.now() - fs.statSync(LOCK).mtimeMs; if (age < 120_000) { console.log('{"work":false,"busy":true}'); break } fs.writeFileSync(LOCK, String(Date.now())) } }
     try {
@@ -469,10 +470,13 @@ switch (cmd) {
         const userChanged = changed.filter((k) => !coachWrite(S2, k, since))
         const pend = { meals: Object.keys(S2.state).filter((k) => k.startsWith('day:') && S2.state[k].v).reduce((a, k) => a + (S2.state[k].v.meals || []).filter((m) => m.status === 'pending').length, 0), unverified: unverifiedOf(S2, 7).length, blobs: Object.keys(S2.state).filter((k) => k.startsWith('blob:') && S2.state[k].v && S2.state[k].v.drive?.status !== 'done').length }
         u.seen = new Date(now).toISOString()
+        const sig = `${pend.meals}/${pend.unverified}/${pend.blobs}`
         if (!userChanged.length && !pend.meals && !pend.unverified) continue
+        // the same leftovers the coach already looked at: only retry every 2 hours
+        if (!userChanged.length && sig === u.markedSig && now - (u.lastRun ? Date.parse(u.lastRun) : 0) < 2 * 3600_000) continue
         const name = (val(S2, 'profile')?.name || '').split(' ')[0] || null
         work.push({ u: short, name, changed: userChanged, ...Object.fromEntries(Object.entries(pend).filter(([, v]) => v)), active: !!val(S2, 'train:active') })
-        if (!peek) { u.claimed = new Date(now).toISOString(); await put('coach:lastRun', { at: u.claimed, by: host, state: 'claimed' }) }
+        if (!peek) { u.claimed = new Date(now).toISOString(); u.sig = sig; await put('coach:lastRun', { at: u.claimed, by: host, state: 'claimed' }) }
       }
       save()
       const o = work.length ? { work: true, users: work } : { work: false }; if (sentAll.length) o.sent = sentAll

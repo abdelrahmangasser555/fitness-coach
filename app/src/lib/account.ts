@@ -7,7 +7,7 @@ import { leaveAll } from './together'
 
 const BASE = './.herenow/data'
 // Coach public key (RSA-OAEP 2048 / SHA-256). Only the coach's private key can read which Sync ID asked for deletion.
-const COACH_PUB: JsonWebKey = {"kty":"RSA","n":"jnFc0UYQKAyj2YdrNme1JZOCnuvZ9oGTeSWmLDya6c8JFxucP-Xl93rWmjlp6C7sCXOHqJB7gYh95ueSwSDm9CuRkC7NarL7xDICOu80q0Al9BBTsMYexWkf-8D9D9gey6cQ4a44vn8kRdFtzwfAOgSlLPdEXSNktxImLbgnuw5VZfqj4Onk0Embw15d2SiAMsERl231pdloiw3sUOna8KWh7kIDzhX9YuBsySWht9Js1-bVlF1c3CBYrbayRg6XxeBOuRtAsadmsP-IysD1WYfNT9hMwu8ZAywN2DoN8rOh0OatIx8RLN7X0ybv8wH2u3cKuv4vqF2vOYLG5f5IDQ","e":"AQAB","alg":"RSA-OAEP-256"}
+const COACH_PUB: JsonWebKey = {"kty":"RSA","n":"qWLwlPfvcwZDGLQ9b-94KtXUFmiJ71jaeUMRZqvuOI9F7O8N-pus4bOXZt4yJuSjimwVZe3zawT1GljRIJdSTk6JUPJjX7lk3v5Nk1CdPOj3jab8tMdsQNkbN9Nmsrxh2BHabOmUpmbl54ZviPH4mowAcZzoa3suW6-1zi2B4iyb6_kwbNH2oe1eBOjwShb0P8PAtYqGFI_78NSetyHfpi_tdNzAlqoupOZueaNqUETS9PrRQK60xeVJHW8ArHKHh54BiJlZNSBCY42CYc5e2vzsLkoJe82uz--7mX0rRy3bAUo6ah8SRh-hLr_fPfKOVCtdO5FbTqTkiIdlGdY9QQ","e":"AQAB","alg":"RSA-OAEP-256"}
 
 export async function signOut() {
   const sid = store.syncId

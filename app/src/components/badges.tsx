@@ -7,7 +7,7 @@ export function VBadge({ state, className, compact }: { state: VState; className
   const m = {
     verified: { fx: 'verified' as const, t: 'Verified', c: 'bg-[var(--fuel)]/14 text-[color-mix(in_oklab,var(--fuel)_75%,var(--foreground))]' },
     pending: { fx: 'hourglass' as const, t: compact ? 'Pending' : 'Pending review', c: 'bg-[var(--gold)]/14 text-[var(--gold)]' },
-    rejected: { fx: 'hourglass' as const, t: 'Not accepted', c: 'bg-destructive/14 text-destructive' },
+    rejected: { fx: 'hourglass' as const, t: 'Not verified', c: 'bg-destructive/14 text-destructive' },
   }[state]
   return (
     <span className={cn('inline-flex shrink-0 items-center gap-1 rounded-full py-0.5 pl-1 pr-2 text-[11px] font-semibold', m.c, className)}>

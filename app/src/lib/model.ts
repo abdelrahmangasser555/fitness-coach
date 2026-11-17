@@ -58,6 +58,8 @@ export interface FoodEntry extends Macros, Reviewable {
   coachNote?: string
   slot?: 'breakfast' | 'lunch' | 'dinner' | 'snack'
   userEntered?: boolean // kcal/protein typed by the user (unverified until the coach reviews)
+  session?: string // training session id when logged during training mode
+  photoRemoved?: { at: string; reason?: string } // coach removed a non-food image
 }
 export interface WorkoutLog { id: string; time: string; kind: 'gym' | 'home' | 'office' | 'walk' | 'other'; title: string; minutes: number; kcal?: number; done: string[]; note?: string }
 export interface DayLog { location?: Loc; meals: FoodEntry[]; workouts: WorkoutLog[]; gym?: GymCheckin[]; water?: number; note?: string; checkin?: string }
@@ -86,6 +88,11 @@ export const K = {
   push: (dev: string) => `push:${dev}`,
   loc: (d: string) => `loc:${d}`,
   patterns: 'patterns',
+  session: (id: string) => `session:${id}`,
+  active: 'train:active',
+  lastRun: 'coach:lastRun',
+  habits: 'coach:habits',
+  nack: (d: string, dev: string) => `nack:${d}:${dev}`,
 }
 
 // ---------- dates (Africa/Cairo by default) ----------

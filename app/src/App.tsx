@@ -5,19 +5,20 @@ import { store } from '@/lib/store'
 import { useStoreVersion } from '@/lib/hooks'
 import { toast, applyTheme, bindToast, getTheme, go, useProfile, useRoute } from '@/lib/app'
 import { bindSheets, type SheetState } from '@/lib/sheets'
-import { checkLocalReminders } from '@/lib/push'
+import { checkLocalReminders, ensurePush } from '@/lib/push'
 import { prettySyncId, validSyncId } from '@/lib/crypto'
 import { Toast } from '@/components/ui'
 import { Fx } from '@/components/fx'
 import { IcToday, IcFood, IcTrain, IcProgress, IcMore } from '@/components/icons'
-import { FoodSheet, BodyPhotoSheet, ScanSheet, WorkoutSheet, GymCheckinSheet } from '@/components/sheets'
+import { FoodSheet, BodyPhotoSheet, ScanSheet, WorkoutSheet } from '@/components/sheets'
+import { StartTrainingSheet } from '@/components/training'
 import Onboarding from '@/screens/Onboarding'
 import Today from '@/screens/Today'
 import Food from '@/screens/Food'
 import Train from '@/screens/Train'
 import Progress from '@/screens/Progress'
 import More from '@/screens/More'
-import GymMode from '@/screens/GymMode'
+import Training from '@/screens/Training'
 import SnapReview from '@/screens/SnapReview'
 import Streaks from '@/screens/Streaks'
 import Together from '@/screens/Together'
@@ -25,6 +26,8 @@ import { startTogether } from '@/lib/together'
 import { ensureMorning, refreshPatterns } from '@/lib/live'
 import { signOut, deleting } from '@/lib/account'
 import { cn } from '@/lib/utils'
+import { K, today } from '@/lib/model'
+import type { ActiveTraining } from '@/lib/training'
 
 const NAV = [
   { path: 'today', label: 'Today', Icon: IcToday, color: 'var(--move)' },
@@ -87,16 +90,27 @@ export default function App() {
   useEffect(() => {
     if (route.q.get('add') === '1') setSheet({ kind: 'food' })
     if (route.q.get('photo') === '1') setSheet({ kind: 'photo' })
-    if (route.q.get('train') === '1') setSheet({ kind: 'gym' })
+    if (route.q.get('train') === '1') setSheet({ kind: 'train' })
+    if (route.path === 'gym') go('train')
+    // notification engagement: the coach adds &n=<id> to every push url; log the open once per id on this device
+    const n = route.q.get('n')
+    if (n && store.has()) {
+      const k = K.nack(today(), store.device); const cur = store.get<{ id: string; at: string; url: string }[]>(k) ?? []
+      if (!cur.some((x) => x.id === n)) void store.put(k, [...cur, { id: n, at: new Date().toISOString(), url: route.path }].slice(-40))
+    }
   }, [route.path, route.q.toString()])
+  useEffect(() => { if (sid && ready) void ensurePush() }, [sid, ready])
 
   if (!ready) return <Splash />
   const needsOnboarding = !sid || forceOnboard || (store.status.lastSync !== null || store.has() ? !profile?.onboarded : false)
   if (sid && !store.has() && store.status.lastSync === null) return <Splash />
   if (needsOnboarding) return (<><Onboarding key={sid ?? 'new'} sid={sid} onSid={openSid} onDone={() => { setForceOnboard(false); go('today') }} /><Toast msg={toastMsg} /></>)
 
+  const training = store.get<ActiveTraining | null>(K.active)
+  if (training?.id) return (<><Training key={training.id} /><Toast msg={toastMsg} /></>)
+  if (route.path === 'training') { go('train'); return <Splash /> }
   const active = MORE_PATHS.includes(route.path) ? 'more' : ({ gym: 'train', streaks: 'today', snaps: 'progress' } as Record<string, string>)[route.path] ?? route.path
-  const Screen = ({ today: Today, food: Food, train: Train, progress: Progress, gym: GymMode, snaps: SnapReview, streaks: Streaks, together: Together } as Record<string, unknown>)[route.path] as React.ComponentType<any> ?? More
+  const Screen = ({ today: Today, food: Food, train: Train, progress: Progress, snaps: SnapReview, streaks: Streaks, together: Together } as Record<string, unknown>)[route.path] as React.ComponentType<any> ?? More
   const st = store.status
 
   return (
@@ -141,7 +155,7 @@ export default function App() {
       <BodyPhotoSheet open={sheet?.kind === 'photo'} onClose={() => setSheet(null)} date={sheet?.kind === 'photo' ? sheet.date : undefined} />
       <ScanSheet open={sheet?.kind === 'scan'} onClose={() => setSheet(null)} />
       <WorkoutSheet open={sheet?.kind === 'workout'} onClose={() => setSheet(null)} session={sheet?.kind === 'workout' ? sheet.session : null} date={sheet?.kind === 'workout' ? sheet.date : undefined} />
-      <GymCheckinSheet open={sheet?.kind === 'gym'} onClose={() => setSheet(null)} session={sheet?.kind === 'gym' ? sheet.session : null} />
+      <StartTrainingSheet open={sheet?.kind === 'train'} onClose={() => setSheet(null)} />
       <Toast msg={toastMsg} />
     </div>
   )

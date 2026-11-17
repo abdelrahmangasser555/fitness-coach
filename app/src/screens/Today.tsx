@@ -15,6 +15,7 @@ import { InstallCard } from '@/screens/More'
 import { NotifyCard } from '@/components/notify'
 import { Avatar } from '@/components/avatar'
 import { VBadge } from '@/components/badges'
+import { CoachTimer } from '@/components/coach-timer'
 import { StreakPanel, MilestoneCelebration } from '@/components/streaks'
 import { LocationCard } from '@/components/location'
 import { nowLoc, useStreaks } from '@/lib/live'
@@ -39,7 +40,6 @@ export default function Today() {
   const partner = tv.couple?.status === 'active' ? tv.couple.partner : undefined
   const meShare = shareCore(p, tv.code ?? '', ALL_ON)
   const wheel = tv.family && tv.family.members.length > 1 ? <FamilyWheel name={tv.family.name} members={tv.family.members} me={tv.code} selected={sel} onSelect={setSel} myAvatar={p.avatar} /> : null
-  const activeGym = (day?.gym ?? []).find((g) => !g.endedAt && Date.now() - new Date(g.at).getTime() < 4 * 3600_000)
   const eaten = sumMacros(day?.meals ?? [])
   const adapt = adaptiveTarget(p, date, getDay, getPlan)
   const base = baseTargets(p)
@@ -63,6 +63,7 @@ export default function Today() {
       {wheel}
       <RequestBanner requests={tv.requests} />
       {partner ? (<>
+        <div className="flex justify-end"><CoachTimer /></div>
         <CoupleBoard me={meShare} partner={partner} myAvatar={p.avatar} />
         <HeadToHead me={meShare} partner={partner} />
       </>) : (<>
@@ -72,21 +73,27 @@ export default function Today() {
             <div className="text-[12.5px] font-medium uppercase tracking-wide text-muted-foreground">{fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
             <h1 className="truncate text-[27px] font-bold leading-tight tracking-tight">{greet}{p.name ? `, ${p.name.split(' ')[0]}` : ''}</h1>
           </div>
+          <CoachTimer className="self-start" />
         </div>
         {tv.couple?.status === 'pending' && <button onClick={() => go('together')} className="mt-3 flex w-full items-center gap-2 rounded-2xl bg-secondary/70 px-3 py-2 text-left text-[12.5px] text-muted-foreground"><Fx name="link" size={22} />Waiting for {tv.couple.name ?? 'your partner'} to accept your link…</button>}
         <StreakPanel s={streaks} />
       </>)}
       <MilestoneCelebration s={streaks} />
 
-      <motion.button whileTap={{ scale: 0.97 }} onClick={() => activeGym ? (location.hash = `#/gym?c=${activeGym.id}`) : openSheet({ kind: 'gym', session: main })}
-        className="relative mt-3 flex w-full items-center gap-3 overflow-hidden rounded-[26px] bg-gradient-to-r from-[var(--train)] to-[var(--train-2)] p-3.5 pr-4 text-left text-black shadow-[0_10px_30px_-10px_var(--train)]">
-        <motion.div animate={{ rotate: [0, -6, 6, 0] }} transition={{ repeat: Infinity, duration: 3, repeatDelay: 1.5 }}><Fx name="gymcam" size={56} /></motion.div>
-        <div className="min-w-0 flex-1">
-          <div className="text-[19px] font-extrabold leading-tight">{activeGym ? 'Back to gym mode' : 'Start training'}</div>
-          <div className="text-[12.5px] font-medium opacity-75">{activeGym ? `Checked in ${new Date(activeGym.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : 'Snap your gym check-in to begin'}</div>
-        </div>
-        <ChevronRight className="opacity-70" />
-      </motion.button>
+      <div className="mt-3 grid grid-cols-2 gap-2.5" data-primary-actions>
+        <motion.button whileTap={{ scale: 0.96 }} onClick={() => openSheet({ kind: 'train' })} data-action="start-training"
+          className="relative flex min-h-[148px] flex-col items-start justify-between overflow-hidden rounded-[26px] bg-gradient-to-br from-[var(--train)] to-[var(--train-2)] p-3.5 text-left text-black shadow-[0_10px_30px_-10px_var(--train)]">
+          <motion.div animate={{ rotate: [0, -5, 5, 0] }} transition={{ repeat: Infinity, duration: 3, repeatDelay: 1.5 }}><Fx name="train" size={64} /></motion.div>
+          <div><div className="text-[18px] font-extrabold leading-tight">Start training</div><div className="text-[11.5px] font-medium opacity-75">{trainMin ? `${trainMin} min today ✓` : 'Inside or at the gym'}</div></div>
+          <ChevronRight className="absolute right-3 top-3 opacity-60" size={18} />
+        </motion.button>
+        <motion.button whileTap={{ scale: 0.96 }} onClick={() => openSheet({ kind: 'photo' })} data-action="take-snap"
+          className="relative flex min-h-[148px] flex-col items-start justify-between overflow-hidden rounded-[26px] bg-gradient-to-br from-[var(--move)] to-[var(--move-2)] p-3.5 text-left text-white shadow-[0_10px_30px_-10px_var(--move)]">
+          <motion.div animate={{ y: [0, -4, 0] }} transition={{ repeat: Infinity, duration: 2.6 }}><Fx name="photo" size={64} /></motion.div>
+          <div><div className="text-[18px] font-extrabold leading-tight">{body?.photos?.length ? 'Snap ✓' : 'Take a snap'}</div><div className="text-[11.5px] font-medium opacity-85">{body?.photos?.length ? 'Add another angle' : streaks.snap.atRisk ? `Save your ${streaks.snap.days}-day streak` : 'Daily progress photo'}</div></div>
+          <ChevronRight className="absolute right-3 top-3 opacity-60" size={18} />
+        </motion.button>
+      </div>
 
       <LocationCard p={p} date={date} isGymDay={isGymDay} />
       {partner && <StreakPanel s={streaks} />}
@@ -120,7 +127,7 @@ export default function Today() {
       )}
 
       <div className="mt-3 grid grid-cols-4 gap-2">
-        {([['food', 'Log food', () => openSheet({ kind: 'food' })], ['photo', body?.photos?.length ? 'Snap ✓' : 'Daily snap', () => openSheet({ kind: 'photo' })], ['workout', 'Workout', () => openSheet({ kind: 'workout', session })], ['bodyscan', 'Scan', () => openSheet({ kind: 'scan' })]] as [FxName, string, () => void][]).map(([fx, l, f]) => (
+        {([['food', 'Log food', () => openSheet({ kind: 'food' })], ['calendar', 'Records', () => go('train')], ['bodyscan', 'Scan', () => openSheet({ kind: 'scan' })], ['flame', 'Streaks', () => go('streaks')]] as [FxName, string, () => void][]).map(([fx, l, f]) => (
           <motion.button whileTap={{ scale: 0.94 }} key={fx} onClick={f} className="flex flex-col items-center gap-1.5 rounded-[20px] bg-card py-3 ring-1 ring-border">
             <Fx name={fx} size={44} /><span className="text-[11.5px] font-semibold">{l}</span>
           </motion.button>
@@ -137,7 +144,7 @@ export default function Today() {
       )}
 
       <SectionTitle sub={isGymDay ? `Gym day · ${gymWindow(p)}` : 'Quick session day'} action={<button onClick={() => setShowAlt(!showAlt)} className="flex items-center gap-1 text-[13px] font-medium text-[var(--train)]"><Repeat size={14} /> Swap</button>}>Today’s workout</SectionTitle>
-      <Card onClick={() => openSheet({ kind: 'workout', session })} className="relative overflow-hidden">
+      <Card onClick={() => openSheet({ kind: 'train' })} className="relative overflow-hidden">
         <div className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full opacity-25 blur-2xl" style={{ background: 'var(--train)' }} />
         <div className="relative flex items-center gap-3">
           <Char name={session.kind === 'gym' ? 'lift' : 'office'} size={88} still />
@@ -183,13 +190,6 @@ export default function Today() {
         </div>
       </Card>
       <InstallCard />
-      {!body?.photos?.length && (
-        <Card className="mt-3 flex items-center gap-3" onClick={() => openSheet({ kind: 'photo' })}>
-          <Char name="scale" size={70} still />
-          <div className="flex-1"><div className="font-semibold">Daily snap</div><div className="text-[13px] text-muted-foreground">{streaks.snap.atRisk ? `Keep your ${streaks.snap.days}-day snap streak alive.` : 'One photo a day builds your timelapse.'}</div></div>
-          <Button size="sm" variant="train">Snap</Button>
-        </Card>
-      )}
     </div>
   )
 }

@@ -248,3 +248,30 @@ export function coupleAllowed(a?: string, b?: string): { ok: boolean; reason?: s
   if (a === b) return { ok: false, reason: 'Couples mode is for a husband and wife: one man and one woman. You can still compete together in a family group.' }
   return { ok: true }
 }
+
+// ---------------- learned habits (shared by the app and coach.mjs) ----------------
+export const HABIT_MIN = 4 // samples before a learned time replaces the fixed reminder time
+const medianOf = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null }
+/** Group meal minutes-of-day into up to 4 clusters (gap > 90 min starts a new one); keep clusters seen on enough days. */
+export function mealClusters(mins: number[], minCount = HABIT_MIN) {
+  const s = [...mins].sort((a, b) => a - b); const groups: number[][] = []
+  for (const m of s) { const g = groups[groups.length - 1]; if (g && m - g[g.length - 1] <= 90) g.push(m); else groups.push([m]) }
+  return groups.filter((g) => g.length >= minCount).sort((a, b) => b.length - a.length).slice(0, 4).map((g) => medianOf(g)!).sort((a, b) => a - b)
+}
+export interface Habits { snap: string | null; train: string | null; meals: string[]; samples: { snap: number; train: number; meals: number }; ready: boolean; updatedAt: string }
+/** Usual times from minutes-of-day samples (snaps taken, sessions started, meals logged). */
+export function learnHabits(s: { snap: number[]; train: number[]; meals: number[] }, now = new Date().toISOString()): Habits {
+  const t = (xs: number[]) => (xs.length >= HABIT_MIN ? hm(medianOf(xs)!) : null)
+  const meals = mealClusters(s.meals).map(hm)
+  return { snap: t(s.snap), train: t(s.train), meals, samples: { snap: s.snap.length, train: s.train.length, meals: s.meals.length }, ready: !!(t(s.snap) || t(s.train) || meals.length), updatedAt: now }
+}
+/** Reminder times: fixed/pattern plan, nudged towards learned habits (a little before the usual snap/training, a little after usual meals). */
+export function habitPlan<P extends { photo: string; workout: string; meals: string[]; source: string }>(plan: P, h: Habits | null | undefined): P & { learned: string[] } {
+  if (!h?.ready) return { ...plan, learned: [] }
+  const shift = (at: string, d: number) => { const [H, M] = at.split(':').map(Number); return hm(Math.max(0, H * 60 + M + d)) }
+  const learned: string[] = []; const out = { ...plan }
+  if (h.snap) { out.photo = shift(h.snap, -10); learned.push('photo') }
+  if (h.train && plan.source !== 'patterns') { out.workout = shift(h.train, -20); learned.push('workout') }
+  if (h.meals.length) { out.meals = h.meals.map((m) => shift(m, 20)); learned.push('meals') }
+  return { ...out, learned }
+}

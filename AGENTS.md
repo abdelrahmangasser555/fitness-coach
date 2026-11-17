@@ -60,7 +60,9 @@ The real Sync ID may appear in docs and in `DRIVE.json`. That is acceptable only
 - **Live location, not "today's pitch".** The user is *currently* at home, at the office, or out. The first open of a calendar day writes an automatic `home` event. A manual change within 10 minutes replaces that auto event (so a morning correction is not logged as a real trip). Every later change is timestamped on a timeline (`loc:YYYY-MM-DD`).
 - After **7 observed days**, the app (and `coach.mjs patterns --save`) learns a weekday routine: usual blocks, when he typically leaves and returns, and free-at-home windows. Workout reminders then prefer a free-at-home slot, and only fire while he is actually home (the gym is five minutes away).
 - **Streaks** (gym, food, daily snaps) are visible from Today in a Duolingo-like calendar. Full view is `#/streaks`.
-- **Start training** is a large action. It requires a gym check-in photo first (inside the gym, outside it, or on the way). Only then does gym mode open.
+- **Start training** and **Take a snap** sit side by side as the two primary actions (training gradient and blue). Start training no longer needs a gym photo; it opens the place picker (see Training). Take a snap opens the daily snap sheet.
+- Quick tiles under them: Log food, Records (`#/train`), Scan, Streaks.
+- A tiny **"Coach in Xm"** pill (top right, `components/coach-timer.tsx`) counts to `coach:lastRun + 15 min`, rolled forward in 15-minute steps.
 - A **notifications card** appears on Today until that device has enabled push. On iPhone it explains that the app must be added to the Home Screen first (iOS 16.4+).
 
 ### Streaks
@@ -85,11 +87,14 @@ Every upload (meal, daily snap, gym check-in) starts **unverified** and shows a 
 - Budget screen tracks the 6,000 EGP month, split across eating out, groceries and other. Meal costs count automatically; manual expenses live under `exp:YYYY-MM`.
 - Pantry holds fridge items and dishes mum has made, so plans can use what is already there.
 
-### Training and gym mode
+### Training (records + training mode)
 
-- Train tab shows the day's session (gym vs 20-minute home/office) from the plan, with an alternate.
-- **Gym mode is a placeholder.** `app/src/screens/GymMode.tsx` is deliberately self-contained: a timer, the planned blocks as a checklist, and End session (which writes a `WorkoutLog` with `note: checkin:<id>`). Swap this file when Gasser specs the real gym mode. Do not tangle check-in or streak logic into a redesign of this screen.
-- Home/office sessions do not require a gym check-in photo.
+- **Train tab = records only** (`screens/Train.tsx`): finished sessions grouped by day (90 days), with a Start button. Tap a session → detail (`#/train?s=<id>`): exercises and sets, snaps, justification, meals logged during the session, verification badge and coach note. Tap a day header → day detail (`#/train?d=<date>`). Older WorkoutLogs without a session show as simple records.
+- **Start training** (`components/training.tsx` `StartTrainingSheet`): Inside or At the gym (two big cards) → workout grid with icons (6 inside, 8 gym, from `lib/training.ts`) → session starts.
+- **Training mode** (`screens/Training.tsx`): while `train:active` is set the app is **locked**. No navigation; only **Add food**, **Take a snap** and **Finish**. Header with live timer, set progress bar and counts; exercise strip; current exercise card with the clay illustration (male/female by profile sex), an **eye** button that opens a YouTube reference (`youtube-nocookie` embed + "Watch on YouTube" link), a done tick, and set rows whose inputs fit the exercise (weighted: kg + reps; reps-only: reps, no weight for push-ups; time: seconds + hold timer; cardio: minutes + km). Ticking a set starts a rest timer overlay (+15 s, skip). Next-up card underneath.
+- **Proof** is a snap or a short justification on the Finish sheet (both optional). A session with neither shows **Not verified**; others show Pending review until the coach verifies. Gym sessions also write a GymCheckin so the gym streak works.
+- Writes are throttled: live state is in `localStorage fc.train.<id>`; the store gets `session:<id>` on start, exercise done, snap/food, every 2 min if changed, and Finish (each put is one Site Data create).
+- Art: exercise clay figures `app/src/assets/ex/ex-<id>.webp` (male) and `ex-f-<id>.webp` (female: lavender hijab, lime long-sleeve top, olive trousers), loaded lazily and excluded from the SW precache; icons `train-start`, `place-inside`, `place-gym`, `t-*` in `assets/fx`. Sources in `design-assets/exercises/`. `GymMode.tsx` and the photo-first gym check-in sheet were removed; `#/gym` redirects to `#/train`.
 
 ### Progress, body scans, snap review
 
@@ -99,10 +104,13 @@ Every upload (meal, daily snap, gym check-in) starts **unverified** and shows a 
 
 ### Notifications
 
-- Web push with VAPID. The public key is baked into `app/src/lib/push.ts` as `VAPID_PUBLIC`. The private key lives only in `~/.fitness-coach/vapid.json` on the box. Pushes are sent from the box by `coach.mjs remind` / `push`, because here.now has no server runtime. Delivery depends on the hourly routine actually running.
+- Web push with VAPID. The public key is baked into `app/src/lib/push.ts` as `VAPID_PUBLIC`. The private key lives only in `~/.fitness-coach/vapid.json` on the box (regenerated 17 Nov 2026; `ensurePush()` re-subscribes devices made with the old key on next launch). Pushes are sent from the box by `coach.mjs tick` / `remind` / `push` / `tip`, because here.now has no server runtime. Delivery depends on the 15-minute routine actually running.
+- **Engagement:** every push is logged to `nlog:<date>` and its url carries `&n=<id>`; opening it writes `nack:<date>:<device>`. "Acted" is derived from data (snap, session or meal after the push). `engagement` reports sent/opened/acted and the best hour.
+- **Learned habits** (`coach:habits`, `learnHabits` / `habitPlan` in `logic.ts`): usual snap, training and meal times from the last 21 days (4+ samples). Reminders move towards them. Until a habit is learned, an unopened, undone reminder is re-sent at 13:00 and 21:00 (max 2 follow-ups/day).
+- **Tips:** `tip "<text>"` adds a coach note and queues a push for the user's best hour.
 - In-app, while the app is open, `checkLocalReminders` can fire the same reminders locally.
 - Once a routine is learned, the workout nudge moves to that weekday's free-at-home window and only fires at home. Streak-at-risk pushes (gym on the third empty day, snap before midnight) go out at the evening free slot (default 20:00).
-- Deep links: `#/today`, `#/today?train=1`, `#/food?add=1`, `#/progress?photo=1`, `#/train`, `#/streaks`, `#/snaps`.
+- Deep links: `#/today`, `#/today?train=1`, `#/food?add=1`, `#/progress?photo=1`, `#/train`, `#/train?s=<id>`, `#/streaks`, `#/snaps`.
 
 ### Settings, sign out, delete
 
@@ -196,30 +204,30 @@ React 19, Vite, TypeScript, Tailwind CSS v4, framer-motion / motion, EvilCharts 
 
 ## How the AI coach works
 
-Two Grok Bot routines on the box drive `node /workspace/fitness-coach/scripts/coach.mjs <cmd>`. The CLI talks to the here.now owner API with the key in `~/.herenow/config.json`. All CLI output is JSON. For Gasser, the Sync ID is in `~/.fitness-coach/config.json`, so `--sid` is optional. Full command contract: `COACH_API.md`.
+Grok Bot routines on the box drive `node /workspace/fitness-coach/scripts/coach.mjs <cmd>`. The CLI talks to the here.now owner API with the key in `~/.herenow/config.json`. All CLI output is JSON. For Gasser, the Sync ID is in `~/.fitness-coach/config.json`, so `--sid` is optional; extra users go in its `users` array or DRIVE.json. Full command contract: `COACH_API.md`.
 
-### Hourly: `fitness-coach-hourly-sync`
+### Every 15 minutes: `tick` (replaces the hourly sync)
 
-Schedule: `0 7-23 * * *` (flexible). Stays silent unless something needs Gasser.
+Schedule: `*/15 * * * *`. Several bots may run it; it is safe.
 
-1. `pending` — meals waiting on analysis, blobs not yet in Drive.
-2. For each blob: `export-blob` → upload to the blob's Drive `target` (create folders, `drive-set`) → `mark-drive`.
-3. `unverified` — pending meals, gym check-ins and daily snaps (last 21 days). Review each photo:
-   - meal: `verify <mealId> '{"kcal":…, "protein":…, …, "coachNote":"…"}'` (correct user-typed numbers if they are off).
-   - gym: `verify <checkinId>` if the photo plausibly shows a gym or the way there; otherwise reject with a reason.
-   - snap: `verify snap:<date> ['{"weightKg":…}']`.
-4. `remind` — due web-push reminders in a 90-minute window, once per day each. Uses learned patterns when ready. `--dry` to preview.
-5. `pending-deletions --purge` — purge Site Data, trash the Drive folder, `deletion-done`. Skip `remind` / `pending` for accounts with `account:deleted`.
+1. `node scripts/coach.mjs tick` → one JSON line. `{"work":false}` = stop immediately (reminders were already sent mechanically). Users handled < 10 min ago are skipped (`~/.fitness-coach/tick.json` + shared `coach:lastRun`).
+2. For each `users[].u`: `pending --user <u>` → Drive filing (`export-blob` → upload → `mark-drive`); `unverified --user <u>` → review photos:
+   - meal: `verify <mealId> '{…numbers, coachNote}'`; photo doesn't match → `{"verified":false,"reason":…}`; not food at all (selfie) → `remove-photo <mealId> --reason …` (then delete the Drive copy it lists).
+   - session: `verify session:<id>` (snap or believable justification), else reject with a reason.
+   - snap: `verify snap:<date>`.
+   - optional `tip --user <u> "<text>"` when there's something genuinely useful; `together --user <u>` for partner/family context; write in the user's `coachName` voice.
+3. `tick --mark <u>` for each user handled.
+4. `pending-deletions` (read-only) and, when there are requests, `--purge` → Drive trash → `deletion-done`.
 
 ### Daily plan: `fitness-coach-daily-plan`
 
-Schedule: `30 6 * * *` (flexible, `lateMinutes: 0`). Reads `summary` (which includes location, patterns, streaks, unverified, reminders), optionally asks "my buddy" about the work day, chooses gym vs a 20-minute session, writes `plan <date> @plan.json`, may `profile-patch` targets, and leaves a `note`. Also `patterns --save`.
+Schedule: `30 6 * * *` (flexible, `lateMinutes: 0`). Reads `summary` (location, patterns, streaks, unverified, reminders with learned habits, training sessions, together brief, engagement), optionally asks "my buddy" about the work day, chooses gym vs a 20-minute session, writes `plan <date> @plan.json`, may `profile-patch` targets, and leaves a `note`. Also `patterns --save`.
 
 When writing plans or notes for Gasser, use **"insha Allah"** respectfully in coach copy (for example when talking about tomorrow's plan or a feature that is on the way). Do not force it into every sentence.
 
 ### Other useful commands
 
-`keys`, `dump`, `get`, `put`, `del`, `summary`, `location-log`, `patterns`, `streaks`, `import-image`, `push`, `compact`, `gc-blobs`, `purge --yes`, `new-id`, `drive-folders`, `drive-set`. See `COACH_API.md`.
+`keys`, `dump`, `get`, `put`, `del`, `summary`, `location-log`, `patterns`, `streaks`, `import-image`, `push`, `compact`, `gc-blobs`, `purge --yes`, `new-id`, `drive-folders`, `drive-set`, `together`, `sessions`, `session`, `remove-photo`, `tip`, `engagement`, `habits`, `tick`. Any command takes `--user <8-char id>` instead of `--sid`. See `COACH_API.md`.
 
 ---
 
@@ -242,14 +250,17 @@ fitness-coach/
       main.tsx              React mount + service worker
       index.css             design tokens, dark/light, scroll rules
       screens/              Today, Food, Train, Progress, More, Onboarding,
-                            GymMode, SnapReview, Streaks, Together
+                            Training (locked mode), SnapReview, Streaks, Together
       components/           UI kit, 3D icons (fx, icons), clay characters (char),
-                            streaks, sheets, charts, together, badges, rings, …
+                            streaks, sheets, charts, together, badges, rings,
+                            training (start sheet, exercise art, video sheet), coach-timer, …
+      assets/ex/            exercise clay figures ex-<id>.webp / ex-f-<id>.webp
       lib/
         store.ts            encrypted KV + blob chunking
         crypto.ts           Sync ID, key derivation, share/family codes, spaces
         model.ts            types, keys (K), dates, adaptive targets
-        logic.ts            streaks, verification, location, patterns, coupleAllowed
+        logic.ts            streaks, verification, location, patterns, coupleAllowed, learned habits
+        training.ts         exercises (38, YouTube refs), workouts, session types/keys, sessionV (pure, also used by coach.mjs)
         live.ts             morning home event, pattern refresh, live streak helpers
         planner.ts          in-app plan templates until the coach writes a plan
         together.ts         couples / family sync and privacy
@@ -353,7 +364,7 @@ Follow these as product rules, not suggestions.
 - Do not log Sync IDs, partner codes, ciphertext, or API keys. Do not print `~/.herenow` or `~/.fitness-coach` file contents.
 - Do not invent a login system, a backend server, or a different host "just for now". The Sync ID *is* the account.
 - Do not use the stock `herenow` publish path.
-- Keep `GymMode.tsx` isolated from check-in and streak code.
+- Keep training mode writes throttled (localStorage first); every `store.put` is a Site Data create.
 - Prefer editing the existing screens over adding new top-level tabs. New surfaces belong under More, or as a hash route that still highlights an existing tab (as `#/streaks` → Today, `#/snaps` → Progress, `#/together` → More).
 - Comments in the source are in straightforward British/international English, same as the UI (`colour` tokens aside — CSS uses the existing token names). UI copy should sound like a calm coach, not a gym-bro or a medical form.
 
@@ -365,7 +376,8 @@ Playwright scripts live in `scripts/`. They drive the **live** site at phone siz
 
 | Script | Role |
 |---|---|
-| `scripts/verify_phase_a.py` | Phase A: no top bar, live location copy, streaks, photo-first food, snap review, Start training → gym mode, settings delete confirm, male/female onboarding. |
+| `scripts/verify_phase_a.py` | Phase A: no top bar, live location copy, streaks, photo-first food, snap review, Start training (old gym-photo flow; superseded by `verify_training.py`), settings delete confirm, male/female onboarding. |
+| `scripts/verify_training.py` | Homepage actions, coach pill, place picker, workout grid, locked training mode, eye/video, sets, rest timer, finish, records and session detail (demo/throwaway IDs). |
 | `scripts/verify_phase_b.py` | Couples/family: same-gender reject, request banner, head-to-head, privacy toggles, family code, member wheel, coach names. |
 | `scripts/shots.py` | General screenshots. `welcome` mode has historically read the real `~/.fitness-coach/config.json` Sync ID — **do not use that mode against Gasser's account.** |
 | `scripts/verify_scroll.py` | Earlier scroll / bottom-nav clearance checks. |
@@ -381,7 +393,8 @@ Visual regression is manual: compare new files in `screenshots/` with the ones a
 ## Known limitations and untested items
 
 - **Push on a real iPhone / Android is not fully verified.** Enabling the permission in a desktop or Playwright session is not the same as an installed PWA. iPhone requires Add to Home Screen and iOS 16.4+.
-- **Gym mode is a placeholder timer + checklist.** The full in-gym experience is waiting on a spec from Gasser.
+- Training mode has no plate maths or per-exercise history ("last time: 40 kg × 8") yet. Some clay illustrations are approximate (male pull-up holds the bar, wall-sit has no wall, female burpee looks like a jump).
+- `tick` change detection compares the latest writer per key; if the coach writes a key after the user, that user change is assumed handled.
 - **Meal suggestions** fall back to in-app templates until the daily plan job writes a real plan.
 - **Pattern learning** needs 7 days of location events before reminders become smart. Until then, fixed reminder times are used.
 - **here.now write cap** (1,000 creates/hour/site) is shared by every user of the site. Heavy image uploads (many blob chunks) plus couples/family space writes can approach it. Compact regularly; do not add chatty sync.
@@ -396,8 +409,8 @@ Visual regression is manual: compare new files in `screenshots/` with the ones a
 
 ## Roadmap
 
-1. **Gym mode spec (blocked on Gasser).** Replace the placeholder in `GymMode.tsx` only after he describes how a session should feel (sets, rest timer, plate math, etc.).
-2. **Finish and harden couples and family mode** — privacy, wheel interaction, empty states, unlink/leave, and a complete Playwright pass with throwaway IDs. Then redeploy.
+1. **Training mode polish** — last-time weights per exercise, plate maths, custom workouts, better art for the weak illustrations.
+2. **Couples and family on real phones** — unlink / relink, more than two devices.
 3. **Real-phone push verification** once Gasser enables notifications on an installed PWA.
 4. **Richer learned-routine behaviour** after a week or two of location data (smarter gym nudges, quieter office hours).
 5. **Coach quality** — better meal estimates, consistent Drive filing, gentle rebalancing after overshoots, staying within 6,000 EGP.

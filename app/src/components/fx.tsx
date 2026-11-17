@@ -8,6 +8,8 @@ const FILE = {
   home: 'loc-home', office: 'loc-office', out: 'loc-out', bell: 'bell', mum: 'src-mum', outside: 'src-outside', groceries: 'src-groceries',
   flame: 'flame', freeze: 'freeze', medal: 'medal', verified: 'verified', hourglass: 'hourglass', gymcam: 'gymcam', flipbook: 'flipbook', calendar: 'calendar', crown: 'crown',
   vs: 'vs', lock: 'lock', link: 'link', rope: 'rope',
+  train: 'train-start', inside: 'place-inside', atgym: 'place-gym',
+  't-core': 't-core', 't-upper': 't-upper', 't-lower': 't-lower', 't-full': 't-full', 't-cardio': 't-cardio', 't-mobility': 't-mobility', 't-push': 't-push', 't-pull': 't-pull', 't-legs': 't-legs',
 } as const
 export type FxName = keyof typeof FILE
 

@@ -2,7 +2,7 @@
 // per-mode privacy toggles, and naming your own AI coach.
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Copy, LogOut, Users } from 'lucide-react'
-import { Button, Card, Input, SectionTitle } from '@/components/ui'
+import { Button, Card, Input, SectionTitle, Segmented } from '@/components/ui'
 import { Fx, type FxName } from '@/components/fx'
 import { Char } from '@/components/char'
 import { ShareAvatar, Toggle, RequestBanner } from '@/components/together'
@@ -49,6 +49,14 @@ export default function Together() {
       </Card>
 
       <RequestBanner requests={tv.requests} />
+
+      {!p.sex && (
+        <Card className="mt-3" data-sex-needed>
+          <div className="text-[14px] font-semibold">First, are you a man or a woman?</div>
+          <div className="mt-0.5 text-[12.5px] text-muted-foreground">Couples mode links a husband and wife, and your partner sees the right figure for you.</div>
+          <div className="mt-2.5"><Segmented value={p.sex} onChange={(v) => { updateProfile((x) => ({ ...x, sex: v as 'male' | 'female' })); setMsg(null) }} options={[{ value: 'male', label: 'Male' }, { value: 'female', label: 'Female' }]} /></div>
+        </Card>
+      )}
 
       <SectionTitle sub="A husband and wife: one man and one woman">Couples mode</SectionTitle>
       {!c ? (

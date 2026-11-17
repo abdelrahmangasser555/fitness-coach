@@ -24,8 +24,10 @@ On top of that the app runs an **encrypted, event-sourced key/value store**:
 |---|---|
 | `profile` | Profile (name, sex, age, heightCm, weightKg, goal, focus[], weekPattern {0..6: office/home/off}, gymDaysPerWeek, gymTime early/after3/evening/custom, gymTimeCustom, workHours, budget {total,out,groceries,other,currency}, reminders {photo, meals[], workout, enabled}, targets {kcal,protein,carbs,fat,fibre,setBy,note}, onboarded, drive{…}) |
 | `day:YYYY-MM-DD` | `{location: home/office/out (latest, kept for compatibility), meals: FoodEntry[], workouts: WorkoutLog[], gym?: GymCheckin[]}` |
-| GymCheckin | `{id, at, photo (blob id, kind gym), session?, endedAt?, minutes?, verified?, rejected?, reviewNote?, verifiedAt?}`. Created by **Start training** (photo is mandatory), then gym mode; End session adds a WorkoutLog with `note: checkin:<id>` |
-| FoodEntry | `{id, time, title, text, photo?(blob id), source home/mum/outside/groceries, place, cost, slot, status pending/analysed, kcal, protein, carbs, fat, fibre, confidence, coachNote, userEntered?, verified?, rejected?, reviewNote?, verifiedAt?}`. Photo-first: the note and numbers are optional; numbers typed by the user set `userEntered` and stay unverified |
+| GymCheckin | `{id: g<sessionId>, at, photo? (first proof snap), session (session id), endedAt, minutes, verified?, rejected?, reviewNote?, verifiedAt?}`. Since Nov 2026 it is written only when an **At the gym** training session finishes, so the gym streak keeps working; no proof → `rejected` with "No snap or note added". Older check-ins (photo-first gym mode) have no `session` |
+| `session:<id>` | TrainingSession (see **Training sessions** below) |
+| `train:active` | `{id, startedAt, date}` while a session runs (the app is locked to training mode), `null` otherwise |
+| FoodEntry | `{id, time, title, text, photo?(blob id), session? (training session id when added from training mode), photoRemoved? {at, reason} (coach removed a non-food image), source home/mum/outside/groceries, place, cost, slot, status pending/analysed, kcal, protein, carbs, fat, fibre, confidence, coachNote, userEntered?, verified?, rejected?, reviewNote?, verifiedAt?}`. Photo-first: the note and numbers are optional; numbers typed by the user set `userEntered` and stay unverified |
 | `plan:YYYY-MM-DD` | DayPlan `{targets?, meals:[{slot,time,title,items[],where,source,kcal,protein,cost}], workout?:{kind,title,minutes,when,blocks:[{name,detail}],note}, note}`; overrides the in-app auto plan and targets |
 | `body:YYYY-MM-DD` | Daily snap `{date, photos:[blobId], weightKg?, waistCm?, note, verified?, rejected?, reviewNote?, verifiedAt?}`. A new upload resets `verified` |
 | `loc:YYYY-MM-DD` | `{date, events:[{state home/office/out, at ISO, auto?}]}`. First open of the day writes an `auto` home event; a manual change within 10 min replaces it |
@@ -36,20 +38,44 @@ On top of that the app runs an **encrypted, event-sourced key/value store**:
 | `pantry` | `{fridge:[{id,item,qty,added}], mum:[{date,dish}], notes}` |
 | `exp:YYYY-MM` | manual expenses `[{id,date,amount,cat out/groceries/other,note}]` (meal costs are counted automatically) |
 | `coach:notes` | last 30 `{id,date,title,body,kind tip/plan/win/warn}`; newest shows on Today |
-| `push:<deviceId>` | `{sub (PushSubscription JSON), ua, at, tz}` |
+| `push:<deviceId>` | `{sub (PushSubscription JSON), ua, at, tz}`. The app re-subscribes on launch when the subscription was made with an old VAPID key |
+| `nlog:YYYY-MM-DD` | last 40 pushes sent that day `[{id: n…, k: photo/workout/streak/meal0/tip, at, follow: false/"13:00"/"21:00", title, devices}]` (written by `remind`/`tick`) |
+| `nack:YYYY-MM-DD:<deviceId>` | notification opens from one device `[{id, at, url}]` (per device so two devices never overwrite each other). The push url carries `&n=<id>` |
+| `coach:habits` | learned usual times `{snap, train, meals[], samples, ready, updatedAt}` (recomputed once a day by `remind`/`tick`; `habits --save`) |
+| `coach:tips` | queued tips `[{id, title, body, url, at, sentAt?}]` |
+| `coach:lastRun` | `{at, by, state: claimed/done}`; the app's "Coach in Xm" pill counts to `at + 15 min` |
 | profile extras | `avatar` (blob id, kind profile: photo or a still frame of a short video), `coachName`, `drive {root, user, bodyProgress, food, bodyScans, gymCheckins, profile}` (each `{id, link}`) |
 
 ### Verification model
 Every upload (meal, daily snap, gym check-in) starts **unverified** and shows a "Pending review" badge. It is **verified** only
 after the coach reviews it with `verify` (or `meal-update`). Only verified items extend streaks; pending items never break
 a streak (they keep it alive). Legacy meals with `status: analysed` plus `coachNote` or `confidence` count as verified.
-Reject with `{"verified":false,"reason":"…"}`; the app shows the reason.
+Reject with `{"verified":false,"reason":"…"}`; the app shows the reason, and the badge reads **Not verified**. Unverified items always stay visible.
+
+Review rules for the coach:
+* **Food photo doesn't match the entry** (photo of pasta, entry says salad; or numbers far off): `verify <mealId> '{"verified":false,"reason":"The photo doesn’t match this meal"}'`. Not verified.
+* **Not food at all** (a selfie, a screenshot, a random picture) in a food entry: `remove-photo <mealId> --reason "This wasn’t a food photo, so I removed it"` deletes the image entirely (blob meta, chunks and thumb; delete the Drive copy listed in `driveFilesToDelete`). Add `--reject` to also mark it not verified; otherwise judge the remaining text normally.
+* **Training session** (`session:<id>`): proof is a snap **or** a written justification. Verify a believable justification (e.g. "Trained at home, phone was charging") just like a photo. A session with neither is shown as Not verified automatically. Gym sessions: `verify session:<id>` also stamps the linked gym check-in, so the gym streak updates. A gym-proof snap that is clearly unrelated: `remove-photo session:<id> <blobId> --reason …`.
 
 ### Streak rules (shared code: `app/src/lib/logic.ts`, used by the app and coach.mjs)
 * **Gym** (daily count): starts at the first verified session and counts calendar days. It stays alive while the gap since the last verified-or-pending session is ≤ 3 days; **3 days in a row without a session breaks it**. At risk = 3rd day with nothing today. Rest days in between show as ❄️ "rest".
 * **Food** (weekly, Sat→Fri): a week passes when its logged days' verified kcal total is ≤ 105% of those days' targets (plan targets, else profile targets, else auto). Over 105% breaks the streak. Weeks with < 3 logged days or with pending meals are neutral. The current week shows on-track / at-risk.
 * **Daily snap** (daily): consecutive days with a snap, counting back from today (or yesterday if no snap yet today). Display = verified days; pending days keep it alive.
 * Milestones: gym/snap 3, 7, 14, 21, 30, 50, 75, 100, 150, 200, 365 days; food 1, 2, 4, 8, 12, 16, 26, 52 weeks (celebrated once per device).
+
+### Training sessions (`session:<id>`, pure helpers in `app/src/lib/training.ts`)
+`{id, date, place inside/gym, workout (e.g. gym-push), title, startedAt, endedAt?, minutes?, kcal?, exercises:[{id, name, kind reps/weighted/time/cardio, done?, sets:[{reps?, kg?, sec?, min?, km?, done?}]}], proof:{photos:[blobId], text?}, foods?:[mealId], note?, noProof?, checkin? (gym check-in id), verified?, rejected?, reviewNote?, verifiedAt?}`.
+Flow in the app: **Start training** → Inside or At the gym → pick a workout → locked training mode (only Finish, Add food, Take a snap). Live edits stay on the device and are saved to `session:<id>` on start, when an exercise is ticked done, on every snap/meal, every 2 minutes while changed, and on Finish. Finish also adds a WorkoutLog (`note: session:<id>`) to `day:<date>` and, for gym sessions, a GymCheckin. Meals added during the session carry `session: <id>`.
+Exercise catalogue (38) and workouts (6 inside, 8 gym) with YouTube references live in `training.ts`; illustrations are `app/src/assets/ex/ex-[f-]<id>.webp` (male / female clay figures).
+
+### Couples and family (Together)
+Each user has a one-way **partner code** `FC-XXXXX-XXXXX` = SHA-256(`fc-share:` + canonical Sync ID) mapped to 10 chars. It cannot open their data. Shared spaces sit in the same `ops` collection with their own owner hash and key: owner = SHA-256(`fc-<label>:<secret>`)[:16], key = PBKDF2(60k, salt `fc-<label>-v1`):
+* `card:<code>` holds `card` `{code, name, sex, avatar, coachName, at}`
+* `inbox:<code>` holds `req:<fromCode>` link requests
+* `circle:<secret>` holds one `share:<code>` per member (built on the device from that member's privacy toggles: streaks, gym, food, location, snaps, weight) and, for families, `meta {name}`. Couple secret = `COUPLE` + both codes sorted; family secret = the `FAM-XXXX-XXXX-XXXX` code.
+Profile keeps `couple {code, name, sex, status pending/active, since}` and `family {code, name, joined, owner}`. Couples need `sex` set on both sides (one man, one woman); the Together screen now asks for it inline.
+
+**Security note:** partner and family codes are *semi-private*. Anyone who has a partner code can read that person's public card (name, sex, avatar, coach name) and send a request; anyone who has a family code can read every member's shared snapshot and join. Neither code ever reveals a Sync ID or private data, but treat them like an invite link: share them only with family, and never print them in logs (`together` and `summary` omit all codes). Leaving or deleting the account removes your share.
 
 ### Google Drive layout (per user)
 `Fitness Coach` (`1rqg4cOik9HyQQEZDzh4TAbZI0gyIyUJa`) / `<SyncID>` / `Body Progress/<date>`, `Food`, `Body Scans`, `Gym Check-ins`, `Profile`.
@@ -60,26 +86,43 @@ Folder ids live in `DRIVE.json → users[<SyncID>]` (`folder, bodyProgress, food
 ## CLI: `node /workspace/fitness-coach/scripts/coach.mjs <cmd>`
 Uses the here.now owner API with the key in `~/.herenow/config.json`. All output is JSON.
 
-* Read: `keys`, `dump`, `get <key>`, `summary [--date D]` (profile, day log, eaten totals, plan, pantry, body, scans, expenses)
+* Read: `keys`, `dump`, `get <key>`, `summary [--date D]` (profile, day log, eaten totals, plan, pantry, body, scans, expenses, plus `training {active, sessions (7 days)}`, `together` (couple/family brief), `engagement` (7 days), `lastRun`)
+* Together: `together` → `{sex, canLink, requests:[{name, sex, at}], couple:{status, name, sex, since, iShare, partner: their shared snapshot}, family:{name, owner, iShare, members:[snapshots]}}`. Images are shown as `"image"`; codes are never printed.
+* Training: `sessions [days=14] [--full]` (newest first, with status active/pending/verified/rejected, sets, volume, proof), `session <id>` (one session with every exercise and set)
+* Any command accepts `--user <8-char id>` (from `tick` output) instead of `--sid`, so routine logs never contain Sync IDs.
 * Hourly sync job:
   1. `pending` → `{meals: [pending FoodEntry + date], blobs: [images not yet in Drive]}`
   2. For each blob: `export-blob <id> /tmp/x.jpg` → upload to the blob's `target` folder (create missing folders, then `drive-set`) → `mark-drive <id> <fileId> <link>`
-  3. `unverified` → every pending meal, gym check-in and daily snap (last 21 days). Review each photo (`export-blob <photoId> …`):
+  3. `unverified` → every pending meal, gym check-in, daily snap and finished training session (last 21 days). Review each photo (`export-blob <photoId> …`):
      * meal: `verify <mealId> '{"kcal":650,"protein":42,"carbs":60,"fat":24,"fibre":6,"confidence":"medium","coachNote":"…"}'` (or `meal-update`, which now also verifies). Correct user-typed numbers if they're off.
      * gym check-in: `verify <checkinId>` if the photo plausibly shows a gym / on the way; otherwise `verify <id> '{"verified":false,"reason":"Couldn’t see a gym in this photo"}'`
      * daily snap: `verify snap:<date> ['{"weightKg":90.4}']` (optionally correct the weight)
-  4. `remind` → due web-push reminders inside a 90-min window, once per day each. Before the routine is learned it uses the fixed reminder times; once `patterns.ready`, the workout nudge moves to that weekday's usual free-at-home window and only fires while the user is at home. It also sends **streak-at-risk** pushes (gym on the 3rd day, snap before midnight) at the evening free slot (default 20:00). `--dry` to preview.
-  5. `pending-deletions --purge` → for each deletion request: purges all `ops`/`blobs` records of that Sync ID; then trash its `driveFolder` with the Drive connector (`trash_file`); then `deletion-done <recordId>` (removes the request and the DRIVE.json entry). Requests are RSA-OAEP encrypted with `~/.fitness-coach/deletion-key.json` (public key baked into the app). Skip `remind`/`pending` for accounts with `account:deleted`.
+     * training session: `verify session:<id>` or `verify session:<id> '{"verified":false,"reason":"…"}'` (also stamps its gym check-in)
+     * wrong image: `remove-photo <mealId|gymId|session:<id>|snap:<date>> [blobId] [--reason "…"] [--reject]`
+  4. `remind [--dry] [--force]` → due web-push reminders inside a 90-min window. Times come from the fixed reminders, then `patterns`, then **learned habits** (`coach:habits`: snap 10 min before the usual snap time, training 20 min before the usual start, meal nudges 20 min after usual meal times; 4+ samples needed). A reminder that was not opened and not acted on is re-sent at **13:00** and **21:00** (max 2 follow-ups a day) until that habit is learned. Every push is logged to `nlog:<date>`; opens come back via `nack:`. Queued tips go out once a day at the user's best-responding hour (default 19:30). Before the routine is learned it uses the fixed reminder times; once `patterns.ready`, the workout nudge moves to that weekday's usual free-at-home window and only fires while the user is at home. It also sends **streak-at-risk** pushes (gym on the 3rd day, snap before midnight) at the evening free slot (default 20:00). `--dry` to preview.
+  5. `pending-deletions --purge` → for each deletion request: purges all `ops`/`blobs` records of that Sync ID, plus its partner card, inbox, its `share:` record in each couple/family circle and requests it sent; then trash its `driveFolder` with the Drive connector (`trash_file`); then `deletion-done <recordId>` (removes the request and the DRIVE.json entry). Requests are RSA-OAEP encrypted with `~/.fitness-coach/deletion-key.json` (public key baked into the app). Skip `remind`/`pending` for accounts with `account:deleted`.
+* Notifications: `tip "<text>" [--title T] [--url #/x] [--now]` (adds a coach note and queues a push), `engagement [days=14]` (sent / opened / acted per kind, best hour, habits), `habits [--save]`.
+* 15-minute routine: `tick` (see below).
 * Daily planning job: `summary` (now also includes `location {now, events}`, `patterns {ready, observedDays, today}`, `streaks`, `unverified`, `reminders`), `patterns --save`, then `plan <date> @plan.json`, optionally `profile-patch '{"targets":{"kcal":2300,"protein":170,"setBy":"coach"}}'` and `note "<title>" "<body>" --kind plan`.
 * Location & routine: `location-log [days=7]` (events per day with local times and durations, plus learning progress X/7), `patterns [--save]` (compute from `loc:*`; `--save` stores it under `patterns`), `streaks` (gym/snap/food streaks with the last 35 days of calendar states and food-week history).
 * Drive: `drive-folders` (this Sync ID's folder ids, or what to create), `drive-set '<json>'` (merge folder ids into DRIVE.json; use `{"dated":{"bodyProgress_2026-11-18":"<id>"}}` for date folders).
 * Other: `put <key> <json|@file>`, `del <key>`, `import-image <file> --kind body|food|scan --date D [--pose front] [--drive-id ID --drive-link URL]`, `push "<title>" "<body>" --url '#/food?add=1'`, `compact`, `gc-blobs`, `purge --yes`, `new-id`.
 
-Notification deep links: `#/today`, `#/today?train=1` (opens Start training), `#/food?add=1` (opens log sheet), `#/progress?photo=1` (opens daily snap), `#/train`, `#/streaks`, `#/snaps` (snap review).
+## The 15-minute routine: `tick`
+`node scripts/coach.mjs tick` is cheap and safe to run from several bots:
+* Lists `ops` once, decrypts only known users (`~/.fitness-coach/config.json` `sid` + `users[]` + DRIVE.json users), sends any due mechanical reminders (no tokens needed), and prints **one line** of JSON.
+* Idle → `{"work":false}` (plus `"sent":[…]` if a reminder went out). Busy (another tick holds `~/.fitness-coach/tick.lock`, < 2 min old) → `{"work":false,"busy":true}`.
+* Work → `{"work":true,"users":[{"u":"1a2b3c4d","name":"Gasser","changed":["day","session:…"],"meals":1,"unverified":2,"blobs":1,"active":false}]}`. Only user-made changes count (the coach's own writes and quiet keys like `push:`, `nlog:`, `nack:`, `loc:`, `coach:*`, `train:active` are ignored).
+* A user handled less than **10 minutes** ago (box-local `~/.fitness-coach/tick.json` or the shared `coach:lastRun`) is skipped. Reporting a user claims it for 10 minutes (`coach:lastRun.state = claimed`).
+* When finished with a user: `tick --mark <u>` (stamps `coach:lastRun` = done; the app timer uses it).
+* `--peek` reads without sending, claiming or saving. `--sids A,B` overrides the user list (tests with throwaway IDs).
+Routine prompt: run `tick`; if `work` is false, stop. Otherwise for each user: `pending --user <u>` / `unverified --user <u>` → Drive upload, verify / remove-photo, optional `tip`, then `tick --mark <u>`.
+
+Notification deep links: `#/today`, `#/today?train=1` (opens Start training: place → workout), `#/food?add=1` (opens log sheet), `#/progress?photo=1` (opens daily snap), `#/train` (records), `#/train?s=<sessionId>` (one session), `#/train?d=<date>` (one day), `#/streaks`, `#/snaps` (snap review).
 
 ## Push notifications
 VAPID keys: `~/.fitness-coach/vapid.json` (private; public key is baked into the app). here.now cannot run server code or cron, so pushes are
-sent from the box by `coach.mjs remind` / `push`. Delivery therefore depends on the hourly job running. Devices subscribe in-app
+sent from the box by `coach.mjs tick` / `remind` / `push` / `tip`. Delivery therefore depends on the 15-minute routine running. VAPID keys were regenerated on 17 Nov 2026; devices that subscribed with the old key re-subscribe automatically the next time the app opens (permission already granted), or after toggling notifications. Devices subscribe in-app
 (More → Settings → Notifications, or the onboarding step). iPhone requires the app to be installed to the Home Screen (iOS 16.4+).
 
 ## Deploy

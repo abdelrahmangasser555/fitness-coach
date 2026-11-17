@@ -136,7 +136,7 @@ export function shareCore(p: Profile, code: string, pr: Privacy): Share {
     const ws = weekScore({ today: t, start: t, day: (d) => store.get<DayLog>(K.day(d)), body: (d) => store.get<BodyDay>(K.body(d)), kcalTarget: kcalT })
     out.streaks = { gym: { days: st.gym.days, alive: st.gym.alive, atRisk: st.gym.atRisk, best: st.gym.best, doneToday: st.gym.doneToday }, snap: { days: st.snap.days, best: st.snap.best, doneToday: st.snap.doneToday }, food: { weeks: st.food.weeks, best: st.food.best, atRisk: st.food.atRisk }, week: ws }
   }
-  if (pr.gym) { const cal = calString(st.gym.cal, t); out.gym = { cal, week: [...cal.slice(-7)].filter((c) => c === 'v').length, active: !!(day?.gym ?? []).find((g) => !g.endedAt && Date.now() - new Date(g.at).getTime() < 4 * 3600_000) } }
+  if (pr.gym) { const cal = calString(st.gym.cal, t); out.gym = { cal, week: [...cal.slice(-7)].filter((c) => c === 'v').length, active: !!store.get(K.active) || !!(day?.gym ?? []).find((g) => !g.endedAt && Date.now() - new Date(g.at).getTime() < 4 * 3600_000) } }
   if (pr.food) {
     const m = sumMacros(day?.meals ?? []); const tp = store.get<DayPlan>(K.plan(t))?.targets
     out.food = { kcal: Math.round(m.kcal), target: tp?.kcal ?? base, protein: Math.round(m.protein), proteinTarget: tp?.protein ?? p.targets?.protein ?? autoTargets(p).protein, meals: (day?.meals ?? []).slice(-8).map((x) => ({ t: x.title.slice(0, 40), k: x.kcal, v: mealV(x), s: x.slot ?? '' })) }

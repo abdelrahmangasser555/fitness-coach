@@ -3,7 +3,7 @@ import { Camera, Check, ImagePlus, Loader2, Trash2 } from 'lucide-react'
 import { Button, Chip, Input, Label, Segmented, Sheet, Textarea } from './ui'
 import { Fx, type FxName } from './fx'
 import { saveImage, useImage } from '@/lib/hooks'
-import { K, uid, today, type BodyDay, type BodyScan, type FoodEntry, type Session, type Source, type WorkoutLog, type GymCheckin } from '@/lib/model'
+import { K, uid, today, type BodyDay, type BodyScan, type FoodEntry, type Session, type Source, type WorkoutLog } from '@/lib/model'
 import { store } from '@/lib/store'
 import { toast, updateDay } from '@/lib/app'
 import { cn } from '@/lib/utils'
@@ -29,7 +29,7 @@ function PhotoPick({ file, setFile, label = 'Snap or choose a photo', big, input
   )
 }
 
-export function FoodSheet({ open, onClose, date = today(), edit }: { open: boolean; onClose: () => void; date?: string; edit?: FoodEntry }) {
+export function FoodSheet({ open, onClose, date = today(), edit, session, onSaved }: { open: boolean; onClose: () => void; date?: string; edit?: FoodEntry; session?: string; onSaved?: (e: FoodEntry) => void }) {
   const [file, setFile] = useState<File | null>(null)
   const [text, setText] = useState('')
   const [source, setSource] = useState<Source>('home')
@@ -51,12 +51,13 @@ export function FoodSheet({ open, onClose, date = today(), edit }: { open: boole
         ...(edit || {}), id: edit?.id ?? uid(), time: edit?.time ?? new Date().toISOString(), title: text.trim().split('\n')[0].slice(0, 80) || edit?.title || 'Meal photo', text: text.trim(), photo, source, slot,
         place: place || undefined, cost: cost ? +cost : undefined,
         kcal: kcal ? +kcal : edit?.kcal, protein: protein ? +protein : edit?.protein,
-        userEntered: typed || edit?.userEntered,
+        userEntered: typed || edit?.userEntered, session: edit?.session ?? session,
         // every new or changed upload is unverified until the coach reviews it
         status: changed ? 'pending' : edit!.status, verified: changed ? undefined : edit?.verified, rejected: changed ? undefined : edit?.rejected,
       }
       await updateDay(date, (d) => ({ ...d, meals: edit ? d.meals.map((m) => (m.id === e.id ? e : m)) : [...d.meals, e] }))
       toast('Saved. Your coach will verify it shortly')
+      onSaved?.(e)
       onClose()
     } catch (err) { toast((err as Error).message) } finally { setBusy(false); setProg(0) }
   }
@@ -189,31 +190,4 @@ export function WorkoutSheet({ open, onClose, session, date = today() }: { open:
 export function Thumb({ id, className, variant = 'thumb' }: { id?: string; className?: string; variant?: 'thumb' | 'full' }) {
   const { url } = useImage(id, variant)
   return url ? <img src={url} className={cn('object-cover', className)} draggable={false} /> : <div className={cn('shimmer bg-secondary', className)} />
-}
-
-/** Start training: a photo at / outside / on the way to the gym is required before gym mode opens. */
-export function GymCheckinSheet({ open, onClose, session }: { open: boolean; onClose: () => void; session?: Session | null }) {
-  const [file, setFile] = useState<File | null>(null)
-  const [busy, setBusy] = useState(false); const [prog, setProg] = useState(0)
-  const input = useRef<HTMLInputElement>(null)
-  useEffect(() => { if (open) { setFile(null); const t = setTimeout(() => input.current?.click(), 350); return () => clearTimeout(t) } }, [open])
-  const start = async () => {
-    if (!file) { input.current?.click(); return }
-    setBusy(true)
-    try {
-      const date = today()
-      const m = await saveImage(file, 'gym', { date }, setProg)
-      const c: GymCheckin = { id: uid(), at: new Date().toISOString(), photo: m.id, session: session?.id }
-      await updateDay(date, (d) => ({ ...d, gym: [...(d.gym || []), c] }))
-      onClose(); location.hash = `#/gym?c=${c.id}`
-    } catch (e) { toast((e as Error).message) } finally { setBusy(false); setProg(0) }
-  }
-  return (
-    <Sheet open={open} onClose={onClose} title={<span className="flex items-center gap-2"><Fx name="gymcam" size={28} />Start training</span>}>
-      <p className="mb-3 px-1 text-[13.5px] text-muted-foreground">Snap a photo at the gym, outside it, or on your way. It unlocks gym mode, and your coach verifies it for your gym streak.</p>
-      <PhotoPick file={file} setFile={setFile} label="Take your gym check-in photo" big inputRef={input} />
-      <div className="mt-3 flex items-center gap-2 rounded-2xl bg-secondary/60 px-3 py-2.5 text-[12.5px] text-muted-foreground"><Fx name="hourglass" size={22} /> Pending review until your coach confirms it’s really the gym.</div>
-      <Button size="lg" variant="train" className="mb-2 mt-4 w-full" onClick={start} disabled={busy}>{busy ? <><Loader2 className="animate-spin" size={18} /> {prog ? `Uploading ${Math.round(prog * 100)}%` : 'Saving…'}</> : file ? <><Check size={18} /> Start gym mode</> : <><Camera size={18} /> Open camera</>}</Button>
-    </Sheet>
-  )
 }

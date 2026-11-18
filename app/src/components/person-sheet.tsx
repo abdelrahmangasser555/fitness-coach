@@ -23,6 +23,7 @@ export function PersonSheet({ code, onClose }: { code: string | null; onClose: (
   const [burst, setBurst] = useState(0); const [busy, setBusy] = useState<string | null>(null)
   const tr = trainingOf(s); const now = useNow(tr ? 1000 : 60_000)
   const first = (peer?.name || 'them').split(' ')[0]; const accent = peer?.couple ? 'var(--move)' : 'var(--violet)'
+  const canChat = !!(peer?.couple || peer?.family || peer?.group)
   const act = async (k: 'kiss' | 'nudge') => {
     if (!peer || busy) return; setBusy(k)
     try { if (k === 'kiss') { await sendKiss(peer.code); setBurst((b) => b + 1); feedback('kiss'); toast(`Kiss sent to ${first} 💋`) } else { await sendNudge(peer.code); feedback('nudge'); toast(`${first} got a nudge to snap 📸`) } }
@@ -30,7 +31,7 @@ export function PersonSheet({ code, onClose }: { code: string | null; onClose: (
   }
   const chat = () => { if (!peer) return; onClose(); go(`dm?c=${encodeURIComponent(peer.code)}`) }
   return (
-    <Sheet open={!!code && !!peer} onClose={onClose} tall title={<span className="text-[15px] font-semibold text-muted-foreground">{peer?.couple ? 'Your partner' : 'Family'}</span>}>
+    <Sheet open={!!code && !!peer} onClose={onClose} tall title={<span className="text-[15px] font-semibold text-muted-foreground">{peer?.couple ? 'Your partner' : peer?.family ? 'Family' : 'Group'}</span>}>
       {peer && <div className="relative pb-3" data-person-sheet={peer.name}>
         {/* who + now */}
         <div className="flex items-center gap-4">
@@ -49,7 +50,7 @@ export function PersonSheet({ code, onClose }: { code: string | null; onClose: (
         </div>
 
         {/* actions */}
-        <div className={cn('mt-5 grid gap-2', peer.couple ? 'grid-cols-3' : 'grid-cols-2')}>
+        {canChat && <div className={cn('mt-5 grid gap-2', peer.couple ? 'grid-cols-3' : 'grid-cols-2')}>
           <motion.button whileTap={{ scale: 0.95 }} data-person-chat onClick={chat} className="relative flex h-[72px] flex-col items-center justify-center gap-1 rounded-[20px] font-bold text-white" style={{ background: accent }}>
             <MessageCircle size={22} />Chat{th.unread > 0 && <span className="num absolute right-2 top-2 rounded-full bg-white px-1.5 text-[11px] font-extrabold" style={{ color: accent }}>{th.unread}</span>}
           </motion.button>
@@ -59,7 +60,7 @@ export function PersonSheet({ code, onClose }: { code: string | null; onClose: (
           <motion.button whileTap={{ scale: 0.95 }} data-person-nudge disabled={busy === 'nudge'} onClick={() => act('nudge')} className="flex h-[72px] flex-col items-center justify-center gap-1 rounded-[20px] bg-secondary font-bold">
             <Camera size={22} />Nudge to snap
           </motion.button>
-        </div>
+        </div>}
 
         <Streaks s={s} />
         <MonthDots s={s} name={first} />

@@ -62,11 +62,10 @@ export function useGroup(code: string | null | undefined): GroupView | undefined
 hooks.pre.push(async () => { for (const g of prof()?.groups ?? []) await space('group', g.code) })
 hooks.post.push(async () => {
   const p = prof(); const me = await getMyCode(); if (!p?.groups?.length || !me) return
-  let mine: Share | null | undefined
   for (const g of p.groups) {
     const sp = await space('group', g.code)
     if (roleOf(sp, me)?.kicked) { await dropRef(g.code); continue }
-    if (mine === undefined) mine = await buildShare('group')
+    const mine = await buildShare('group', sp)
     if (mine) await publish(sp, `share:${me}`, mine)
     const meta = val<GroupMeta>(sp, 'meta'); if (meta && meta.name !== g.name) await patchRef(g.code, { name: meta.name })
   }
@@ -107,7 +106,7 @@ export async function createGroup(o: { name: string; desc?: string; tier: Tier; 
   await putSpace(sp, `role:${canonCode(me)}`, { admin: true, plays: o.role === 'competitor', by: me, at: now } satisfies Role)
   const cur = prof() ?? p
   await store.put(K.profile, { ...cur, groups: [...(cur.groups ?? []), { code, name, joined: now, owner: true }] })
-  const mine = await buildShare('group'); if (mine) await putSpace(sp, `share:${me}`, mine)
+  const mine = await buildShare('group', sp); if (mine) await putSpace(sp, `share:${me}`, mine)
   void tick(true).catch(() => {})
   return code
 }
@@ -130,7 +129,7 @@ export async function joinGroup(input: string): Promise<{ ok: boolean; msg: stri
     if (!roleOf(sp, me)) await putSpace(sp, `role:${canonCode(me)}`, { admin: false, plays: true, by: me, at: now } satisfies Role)
     const cur = prof() ?? p
     await store.put(K.profile, { ...cur, groups: [...(cur.groups ?? []), { code, name: g.name, joined: now }] })
-    const mine = await buildShare('group'); if (mine) await putSpace(sp, `share:${me}`, mine)
+    const mine = await buildShare('group', sp); if (mine) await putSpace(sp, `share:${me}`, mine)
     void tick(true).catch(() => {})
     return { ok: true, msg: `You joined ${g.name} 🎉`, code }
   } catch (e) { return { ok: false, msg: `Couldn’t join right now: ${(e as Error).message}` } }

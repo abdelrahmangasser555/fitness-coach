@@ -123,7 +123,10 @@ export async function space(label: string, secret: string): Promise<Space> {
   } else if (kind === 'family' || kind === 'group') {
     live((onErr) => onSnapshot(parentRef(sp), (s) => {
       const d = s.data() || {}
-      if (kind === 'family') setEntry(sp, 'meta', s.exists() ? { name: d.name, createdAt: d.createdAt, size: d.size } : null, d.createdAt || '')
+      if (kind === 'family') {
+        setEntry(sp, 'meta', s.exists() ? { name: d.name, createdAt: d.createdAt, size: d.size } : null, d.createdAt || '')
+        if (s.exists()) setEntry(sp, 'image', d.image ?? null, d.createdAt || '')
+      }
       else {
         setEntry(sp, 'meta', s.exists() ? { name: d.name, desc: d.desc || '', tier: d.tier, icon: d.icon, by: d.by, createdAt: d.createdAt, size: d.size } : null, d.createdAt || '')
         if (s.exists()) setEntry(sp, 'image', d.image ?? null, d.createdAt || '')
@@ -169,7 +172,7 @@ export async function putSpace(sp: Space, k: string, v: unknown) {
     await writeShare(doc(db, 'couples', sp.docId, 'shares', canonCode(k.slice(6))), k.slice(6), v, uid)
   } else if ((sp.kind === 'family' || sp.kind === 'group') && k === 'meta') {
     await writeMeta(sp, v as Record<string, unknown>, uid)
-  } else if (sp.kind === 'group' && k === 'image') {
+  } else if ((sp.kind === 'group' || sp.kind === 'family') && k === 'image') {
     await updateDoc(parentRef(sp), { image: v ?? null })
   } else if ((sp.kind === 'family' || sp.kind === 'group') && k.startsWith('share:')) {
     await writeMemberShare(sp, k.slice(6), v, uid)

@@ -2,6 +2,7 @@
 import { authAdmin, bearer } from './_lib/admin.ts'
 import { loadBag } from './_lib/state.ts'
 import { gameFromEntries } from '../src/lib/game.ts'
+import { ranksForAccount } from './_lib/ranks.ts'
 
 function today() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
@@ -12,7 +13,10 @@ export default async function handler(req: any, res: any) {
   try {
     const user = await authAdmin.verifyIdToken(bearer(req))
     const bag = await loadBag(user.uid)
-    res.json(gameFromEntries(bag.state, today()))
+    const date = today()
+    const base = gameFromEntries(bag.state, date)
+    const ranks = await ranksForAccount(bag.root.profile, bag.code, base.week.score)
+    res.json(gameFromEntries(bag.state, date, { ranks }))
   } catch (e) {
     res.status(401).json({ error: (e as Error).message || 'unauthorized' })
   }

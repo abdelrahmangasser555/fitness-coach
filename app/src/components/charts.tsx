@@ -1,4 +1,5 @@
 // Thin wrappers around EvilCharts (shadcn + recharts) with the app palette.
+import { ReferenceLine } from 'recharts'
 import { EvilBarChart } from '@/components/evilcharts/charts/recharts-bar-chart'
 import { EvilLineChart } from '@/components/evilcharts/charts/recharts-line-chart'
 import { EvilAreaChart } from '@/components/evilcharts/charts/recharts-area-chart'
@@ -39,9 +40,9 @@ export function MinutesBars({ data, height = 160 }: { data: { day: string; minut
     </div>
   )
 }
-export function TrendLine({ data, tone = 'violet', label, height = 170 }: { data: { day: string; value: number }[]; tone?: Tone; label: string; height?: number }) {
+export function TrendLine({ data, tone = 'violet', label, height = 170, target }: { data: { day: string; value: number }[]; tone?: Tone; label: string; height?: number; target?: number }) {
   const config = { value: { label, colors: C[tone] } } satisfies ChartConfig
-  const vals = data.map((d) => d.value)
+  const vals = [...data.map((d) => d.value), ...(target != null ? [target] : [])]
   const lo = Math.min(...vals), hi = Math.max(...vals)
   const pad = Math.max(0.5, (hi - lo) * 0.35)
   const domain: [number, number] = [Math.floor((lo - pad) * 10) / 10, Math.ceil((hi + pad) * 10) / 10]
@@ -56,6 +57,7 @@ export function TrendLine({ data, tone = 'violet', label, height = 170 }: { data
           <EvilAreaChart.Dot variant="border" />
           <EvilAreaChart.ActiveDot variant="colored-border" />
         </EvilAreaChart.Area>
+        {target != null && <ReferenceLine y={target} stroke="var(--gold)" strokeDasharray="4 4" ifOverflow="extendDomain" label={{ value: 'Target', fill: 'var(--gold)', fontSize: 11, position: 'insideTopRight' }} />}
       </EvilAreaChart>
     </div>
   )

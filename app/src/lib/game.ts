@@ -2,6 +2,15 @@
 import { addDays, autoTargets, gymStreak, mealV, snapDayState, weekStart, type StreakInput } from './logic.ts'
 
 export const REST_FLOOR = 15
+
+/** Place on one board. Only people strictly ahead count, so a tie shares the place. */
+export function placeOf(mine: number, others: number[]) {
+  return 1 + others.filter((s) => s > mine).length
+}
+/** One rank per board that has someone else on it. Same helper for the app and /api/progress. */
+export function ranksFor(mine: number, boards: { others: number[] }[]) {
+  return boards.filter((b) => b.others.length > 0).map((b) => placeOf(mine, b.others))
+}
 /** -15s / +15s never land under 15 seconds. */
 export function adjustRest(seconds: number, delta: number) {
   return Math.max(REST_FLOOR, Math.round(seconds + delta))

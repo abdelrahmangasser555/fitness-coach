@@ -130,7 +130,7 @@ All coach routes take `Authorization: Bearer $COACH_API_TOKEN` and JSON `{ args,
 | POST | `/api/account/claim` | the signed-in user. Body `{ syncId }`. Copies `legacy/{canon}` onto this uid. Idempotent for the same uid. Does not delete here.now or the legacy doc |
 | GET | `/api/cron/remind` | `Authorization: Bearer $CRON_SECRET` or `?secret=`. Vercel Cron every 15 minutes |
 | POST | `/api/dev/google` | **emulator only**. Mints a custom token so tests can press “Continue with Google” |
-| GET | `/api/progress` | the signed-in user. XP, level, weekly quests, achievements, personal records. `POST /api/coach/game` returns the same shape for the coach. |
+| GET | `/api/progress` | the signed-in user. XP, level, weekly quests, achievements, personal records. Rankings (partner, family, groups they compete in) are read server-side and passed through `ranksFor`, the same helper the app uses, so a group win matches. `POST /api/coach/game` returns the same shape. |
 
 `tick` with nobody waiting returns `{"work":false}` without loading accounts. `signal.chat` is `pendingChat` and skips the 10-minute quiet period. `chat-reply` writes the coach message and pushes immediately.
 

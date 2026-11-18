@@ -108,7 +108,7 @@ function Viewer({ state, onClose, onIndex }: { state: ViewerState; onClose: () =
   const when = item?.at && /^\d{4}-\d{2}-\d{2}/.test(item.at) ? fmtDate(item.at.slice(0, 10), { day: 'numeric', month: 'short', year: 'numeric' }) : item?.at
   const o = state.origin
   return (
-    <motion.div data-viewer data-lightbox className="fixed inset-0 z-[80] touch-none bg-black text-white" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} role="dialog" aria-label="Photo">
+    <motion.div data-viewer data-lightbox className="fixed inset-0 z-[80] touch-none text-white" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} role="dialog" aria-label="Photo" style={{ backgroundColor: `rgba(0,0,0,${tf.s > 1.05 ? 1 : Math.max(0.2, 1 - Math.max(0, tf.y) / 320)})` }}>
       <motion.div className="absolute overflow-hidden"
         initial={o ? { left: o.left, top: o.top, width: o.width, height: o.height, borderRadius: 18 } : { left: 0, top: 0, right: 0, bottom: 0, opacity: 0.4 }}
         animate={{ left: 0, top: 0, width: '100%', height: '100%', borderRadius: 0, opacity: 1 }}

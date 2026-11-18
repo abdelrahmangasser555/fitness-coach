@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { adjustRest, gameFromEntries, levelOf } from '../app/src/lib/game.ts'
+import { adjustRest, gameFromEntries, levelOf, placeOf, ranksFor } from '../app/src/lib/game.ts'
 
 assert.equal(adjustRest(40, -15), 25)
 assert.equal(adjustRest(20, -15), 15)
@@ -28,6 +28,8 @@ assert.equal(g.achievements.find((a) => a.id === 'group-win')?.unlocked, true)
 assert.equal(g.prs.find((p) => p.id === 'bench')?.kg, 50)
 assert.ok(g.quests.every((q) => q.progress <= q.goal))
 const empty = gameFromEntries({ profile: { v: { startDate: today, name: 'New' } } }, today)
+assert.equal(placeOf(10, [4, 10, 12]), 2)
+assert.deepEqual(ranksFor(5, [{ others: [3] }, { others: [] }, { others: [9, 1] }]), [1, 2])
 assert.equal(empty.level.level, 1)
 assert.equal(empty.achievements.filter((a) => a.unlocked).length, 0)
 console.log('game ok', g.xp, 'level', g.level.level)

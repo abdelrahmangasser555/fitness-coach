@@ -289,8 +289,12 @@ export async function dispatch(cmd: string, bag: Bag | null, args: string[], fla
     case 'profile-patch': { const S = need(); const p = { ...((val(S, 'profile') as any) || {}), ...readJson(args[0]) }; return { id: await putKey(S, 'profile', p) } }
     case 'game': {
       const S = need()
+      const date = String(flag(flags, 'date', today()))
       const { gameFromEntries } = await import('../../src/lib/game.ts')
-      return gameFromEntries(S.state, String(flag(flags, 'date', today())))
+      const { ranksForAccount } = await import('./ranks.ts')
+      const base = gameFromEntries(S.state, date)
+      const ranks = await ranksForAccount(S.root.profile, S.code, base.week.score)
+      return gameFromEntries(S.state, date, { ranks })
     }
     case 'summary': {
       const S = need(); const date = flag(flags, 'date', today()) as string; const p = val(S, 'profile') as any; const day = (val(S, `day:${date}`) as any) || { meals: [], workouts: [] }

@@ -23,7 +23,7 @@ export interface Share {
   streaks?: { gym: { days: number; alive: boolean; atRisk: boolean; best: number; doneToday: boolean }; snap: { days: number; best: number; doneToday: boolean }; food: { weeks: number; best: number; atRisk: boolean }; week: { start: string; gym: number; snap: number; food: number; score: number } }
   gym?: { cal: string; week: number; active: boolean; since?: string; title?: string; place?: string }
   food?: { kcal: number; target: number; protein: number; proteinTarget: number; meals: { t: string; k?: number; v: string; s: string }[] }
-  snaps?: { last?: string; thumb?: string; count: number }
+  snaps?: { last?: string; thumb?: string; hd?: HdRef; count: number }
   weight?: { now?: number; start?: number; change?: number }
   location?: { now?: string; since?: string }
 }
@@ -116,12 +116,34 @@ export function shareCore(p: Profile, code: string, pr: Privacy): Share {
   return out
 }
 export const ALL_ON: Privacy = { streaks: true, gym: true, food: true, location: true, snaps: true, weight: true }
-export async function buildShare(mode: 'couple' | 'family' | 'group'): Promise<Share | null> {
+export async function buildShare(mode: 'couple' | 'family' | 'group', into?: Space): Promise<Share | null> {
   const p = prof(); const code = await getMyCode(); if (!p || !code) return null
   const out = shareCore(p, code, privacyOf(p, mode))
   out.avatar = await tinyImage(p.avatar, 96, 0.8); out.avatarHd = await hdAvatar(p, code)
-  if (out.snaps) { const withPh = store.keysWithPrefix('body:').map((k) => store.get<BodyDay>(k)!).filter((b) => b?.photos?.length); out.snaps.thumb = await tinyImage(withPh[withPh.length - 1]?.photos[0], 120, 0.6) }
+  if (out.snaps) {
+    const withPh = store.keysWithPrefix('body:').map((k) => store.get<BodyDay>(k)!).filter((b) => b?.photos?.length)
+    const id = withPh[withPh.length - 1]?.photos[0]
+    out.snaps.thumb = await tinyImage(id, 120, 0.6)
+    if (into && id) out.snaps.hd = await snapHd(id, into)
+  }
   return out
+}
+/** 720 px snap in the same space as the share, so a partner opens the real photo rather than the 120 px thumb. */
+async function snapHd(id: string, sp: Space): Promise<HdRef | undefined> {
+  const lk = `fc.snaphd.${sp.id}.${id}`
+  try { const c = JSON.parse(localStorage.getItem(lk) || 'null') as HdRef | null; if (c?.src === id) return c } catch { /* ignore */ }
+  try {
+    const url = await loadImage(id, 'full'); if (!url) return undefined
+    const img = new Image(); img.src = url; await img.decode()
+    const s = Math.min(1, 720 / Math.max(img.width, img.height)); const c = document.createElement('canvas')
+    c.width = Math.round(img.width * s); c.height = Math.round(img.height * s)
+    const ctx = c.getContext('2d')!; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, 0, 0, c.width, c.height)
+    const blob: Blob = await new Promise((r) => c.toBlob((b) => r(b!), 'image/jpeg', 0.86))
+    const chunks = await putSpaceBytes(sp, new Uint8Array(await blob.arrayBuffer()))
+    const ref: HdRef = { chunks, w: c.width, h: c.height, src: id }
+    localStorage.setItem(lk, JSON.stringify(ref))
+    return ref
+  } catch { return undefined }
 }
 const sig = (s: unknown) => JSON.stringify(s, (k, v) => (k === 'at' ? undefined : v))
 
@@ -148,10 +170,10 @@ export async function tick(force = false) {
   if (couple && p.couple) {
     const theirs = val<Share | null>(couple, `share:${p.couple.code}`)
     if (p.couple.status === 'pending' && theirs) await store.put(K.profile, { ...p, couple: { ...p.couple, status: 'active', name: theirs.name, sex: theirs.sex } })
-    const mine = await buildShare('couple'); if (mine) await publish(couple, `share:${code}`, mine, 120_000, force)
+    const mine = await buildShare('couple', couple); if (mine) await publish(couple, `share:${code}`, mine, 120_000, force)
     void pcard
   }
-  if (fam && p.family) { const mine = await buildShare('family'); if (mine) await publish(fam, `share:${code}`, mine, 120_000, force) }
+  if (fam && p.family) { const mine = await buildShare('family', fam); if (mine) await publish(fam, `share:${code}`, mine, 120_000, force) }
   for (const f of hooks.post) await f().catch(() => {})
 }
 /** Extension points used by peers.ts (open DM spaces before a scan, check for new kisses/messages after). */
@@ -203,10 +225,11 @@ export async function unlinkPartner() {
   try { await putSpace(await space('inbox', p.couple.code), `req:${mine}`, null) } catch { /* ignore */ }
   const { couple: _c, ...rest } = p; await store.put(K.profile, rest)
 }
-export async function createFamily(name: string) {
+export async function createFamily(name: string, image?: string | null) {
   const p = prof(); if (!p) return
   const code = newFamilyCode(); const sp = await space('circle', code)
   await putSpace(sp, 'meta', { name: name.trim() || `${p.name || 'My'} family`, createdAt: new Date().toISOString() })
+  if (image) await putSpace(sp, 'image', image)
   await store.put(K.profile, { ...p, family: { code, name: name.trim() || `${p.name || 'My'} family`, joined: new Date().toISOString(), owner: true } })
   await tick(true)
 }
@@ -237,6 +260,10 @@ export async function joinFamily(input: string): Promise<{ ok: boolean; msg: str
     return { ok: true, msg: `You joined ${fam.name} 🎉` }
   } catch (e) { return { ok: false, msg: `Couldn’t join right now: ${(e as Error).message}. Check your connection and try again.` } }
 }
+export async function setFamilyImage(image: string | null) {
+  const p = prof(); if (!p?.family?.owner) throw new Error('Only the person who created the family can change its photo')
+  await putSpace(await space('circle', p.family.code), 'image', image)
+}
 export async function leaveFamily() {
   const p = prof(); const mine = await getMyCode(); if (!p?.family || !mine) return
   await putSpace(await space('circle', p.family.code), `share:${mine}`, null)
@@ -256,7 +283,7 @@ export interface TogetherView {
   code: string | null
   requests: Req[]
   couple: null | { code: string; name?: string; sex?: string; status: 'pending' | 'active' | 'left'; partner?: Share; card?: Card }
-  family: null | { code: string; name: string; owner?: boolean; members: Share[] }
+  family: null | { code: string; name: string; owner?: boolean; image?: string; members: Share[] }
 }
 let cache: { v: number; sv: number; view: TogetherView } | null = null
 function compute(): TogetherView {
@@ -274,7 +301,7 @@ function compute(): TogetherView {
   if (p?.family) {
     const c = sp('circle', p.family.code)
     const members = Object.entries(c?.entries ?? {}).filter(([k, e]) => k.startsWith('share:') && e.v).map(([, e]) => e.v as Share).sort((a, b) => (a.code === code ? -1 : b.code === code ? 1 : a.name.localeCompare(b.name)))
-    family = { code: p.family.code, name: val<{ name: string }>(c, 'meta')?.name ?? p.family.name ?? 'Family', owner: p.family.owner, members }
+    family = { code: p.family.code, name: val<{ name: string }>(c, 'meta')?.name ?? p.family.name ?? 'Family', owner: p.family.owner, image: val<string>(c, 'image') || undefined, members }
   }
   return { code, requests, couple, family }
 }

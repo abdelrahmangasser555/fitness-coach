@@ -108,7 +108,7 @@ export default function Progress() {
 
       <SectionTitle sub={`${METRICS.find((m) => m.key === metric)!.label} over time`}>Trend</SectionTitle>
       <Card className="px-2 pb-2">
-        {series[metric].length >= 2 ? <TrendLine data={series[metric].map((x) => ({ day: fmtDate(x.date), value: x.value }))} label={METRICS.find((m) => m.key === metric)!.label} tone={METRICS.find((m) => m.key === metric)!.tone} /> : <Empty icon={<Fx name="bodyscan" size={44} />} title="Not enough data yet" body="Log weight in a check-in or add a gym body scan to see the trend." />}
+        {series[metric].length >= 2 ? <TrendLine data={series[metric].map((x) => ({ day: fmtDate(x.date), value: x.value }))} label={METRICS.find((m) => m.key === metric)!.label} tone={METRICS.find((m) => m.key === metric)!.tone} target={metric === 'weightKg' ? p.targetWeightKg : undefined} /> : <Empty icon={<Fx name="bodyscan" size={44} />} title="Not enough data yet" body="Log weight in a check-in or add a gym body scan to see the trend." />}
       </Card>
 
       <SectionTitle sub={`${photoDays.length} day${photoDays.length === 1 ? '' : 's'} captured`} action={photoDays.length > 0 && <button onClick={() => go('snaps')} className="flex items-center gap-1 text-[13px] font-semibold text-[var(--violet)]"><Play size={13} fill="currentColor" /> Play</button>}>Timeline</SectionTitle>

@@ -32,6 +32,8 @@ import { Mascot } from '@/components/mascot'
 import { bindTapHaptics, feedback } from '@/lib/feedback'
 import { coachThread, coachReactions, coachMood, useCoachUnread } from '@/lib/coachchat'
 import { PersonSheet } from '@/components/person-sheet'
+import { CtxSheets } from '@/components/groups'
+import { InviteConfirm, InviteOnboarding, captureInvite, readInvite, type Invite } from '@/screens/Invite'
 import { PeerLive } from '@/components/peer-live'
 import { sayHello } from '@/lib/account'
 import { PENDING, importShared } from '@/lib/workouts'
@@ -49,7 +51,7 @@ const NAV = [
   { path: 'progress', label: 'Progress', Icon: IcProgress, color: 'var(--violet)' },
   { path: 'more', label: 'More', Icon: IcMore, color: 'var(--gold)' },
 ]
-const MORE_PATHS = ['more', 'budget', 'pantry', 'settings', 'together', 'calendar', 'talk', 'notifications']
+const MORE_PATHS = ['more', 'settings', 'together', 'calendar', 'talk', 'notifications']
 /** Full-screen pages without the bottom nav (chat-style). */
 const FULL: Record<string, React.ComponentType> = { dm: Chat, talk: Talk, memories: Memories }
 
@@ -61,6 +63,8 @@ export default function App() {
   const [sheet, setSheet] = useState<SheetState>(null)
   const [forceOnboard, setForceOnboard] = useState(false)
   const [pendingW, setPendingW] = useState<string | null>(() => localStorage.getItem(PENDING))
+  const [invite, setInvite] = useState<Invite | null>(() => readInvite())
+  const [fullSetup, setFullSetup] = useState(false)
   const route = useRoute()
   useStoreVersion()
   const profile = useProfile()
@@ -76,6 +80,8 @@ export default function App() {
       if (m && validSyncId(m[1])) { const s = prettySyncId(m[1]); localStorage.setItem('fc.sid', s); setSid(s); history.replaceState(null, '', location.pathname + '#/today'); window.dispatchEvent(new HashChangeEvent('hashchange')) }
       // #/w/<recordId>~<secret>: a shared workout. Kept until the account is ready (after onboarding if needed), then imported.
       const w = location.hash.match(/^#\/w\/([^?&#]+)/)
+      // #/g/<GRP-code> and #/f/<FAM-code>: group / family invites (link or QR). Kept until confirmed.
+      const inv = captureInvite(); if (inv) { setInvite(inv); setFullSetup(false) }
       if (w) { localStorage.setItem(PENDING, decodeURIComponent(w[1])); history.replaceState(null, '', location.pathname + '#/train'); window.dispatchEvent(new HashChangeEvent('hashchange')); setPendingW(decodeURIComponent(w[1])) }
     }
     handle(); window.addEventListener('hashchange', handle); return () => window.removeEventListener('hashchange', handle)
@@ -136,12 +142,13 @@ export default function App() {
   if (!ready) return <Splash />
   const needsOnboarding = !sid || forceOnboard || (store.status.lastSync !== null || store.has() ? !profile?.onboarded : false)
   if (sid && !store.has() && store.status.lastSync === null) return <Splash />
+  if (needsOnboarding && invite && !fullSetup) return (<><InviteOnboarding key={sid ?? 'new'} inv={invite} sid={sid} onSid={openSid} onDone={() => setInvite(null)} onFull={() => setFullSetup(true)} /><Toast msg={toastMsg} /></>)
   if (needsOnboarding) return (<><Onboarding key={sid ?? 'new'} sid={sid} onSid={openSid} onDone={() => { setForceOnboard(false); go('today') }} /><Toast msg={toastMsg} /></>)
 
   const training = store.get<ActiveTraining | null>(K.active)
   if (training?.id) return (<><Training key={training.id} /><Toast msg={toastMsg} /></>)
   if (route.path === 'training') { go('train'); return <Splash /> }
-  const active = MORE_PATHS.includes(route.path) ? 'more' : ({ gym: 'train', streaks: 'today', snaps: 'progress' } as Record<string, string>)[route.path] ?? route.path
+  const active = MORE_PATHS.includes(route.path) ? 'more' : ({ gym: 'train', streaks: 'today', snaps: 'progress', pantry: 'food', budget: 'food' } as Record<string, string>)[route.path] ?? route.path
   const Screen = ({ today: Today, food: Food, train: Train, progress: Progress, snaps: SnapReview, streaks: Streaks, together: Together, calendar: Calendar, notifications: Notifications } as Record<string, unknown>)[route.path] as React.ComponentType<any> ?? More
   const st = store.status
   const Full = FULL[route.path]
@@ -196,6 +203,8 @@ export default function App() {
       <StartTrainingSheet open={sheet?.kind === 'train'} today={sheet?.kind === 'train' && !!sheet.today} onClose={() => setSheet(null)} />
       <PersonSheet code={sheet?.kind === 'person' ? sheet.code : null} onClose={() => setSheet(null)} />
       <CoachNameSheet open={sheet?.kind === 'coachName'} onClose={() => setSheet(null)} />
+      <CtxSheets />
+      {invite && <InviteConfirm key={invite.t + invite.code} inv={invite} onClose={() => setInvite(null)} />}
       <PeerLive />
       <Toast msg={toastMsg} />
     </div>

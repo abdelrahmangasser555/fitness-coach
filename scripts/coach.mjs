@@ -188,17 +188,30 @@ async function togetherOf(S) {
     const c = await readSpace(await spaceKeys('circle', p.family.code))
     family = { name: c.entries.meta?.v?.name ?? p.family.name ?? 'Family', owner: !!p.family.owner, iShare: !!c.entries[`share:${code}`]?.v, members: Object.entries(c.entries).filter(([k, e]) => k.startsWith('share:') && e.v && k !== `share:${code}`).map(([, e]) => slimShare(e.v)) }
   }
-  return { sex: p.sex ?? null, canLink: !!p.sex, requests, couple, family }
+  // groups: open-ended teams ranked on verified weekly points (meta / image / role:<code> / share:<code> in a "group" space)
+  const groups = []
+  for (const g of p.groups || []) {
+    const c = await readSpace(await spaceKeys('group', g.code)); const meta = c.entries.meta?.v || {}
+    const role = (k) => c.entries[`role:${canonCode(k)}`]?.v || {}
+    const members = Object.entries(c.entries).filter(([k, e]) => k.startsWith('share:') && e.v && !role(e.v.code).kicked).map(([, e]) => ({ me: e.v.code === code, admin: canonCode(meta.by || '') === canonCode(e.v.code) || !!role(e.v.code).admin, competing: role(e.v.code).plays !== false, ...slimShare(e.v) }))
+    const ranked = members.filter((m) => m.competing).sort((a, b) => (b.streaks?.week?.score ?? -1) - (a.streaks?.week?.score ?? -1) || (b.streaks?.gym?.days ?? -1) - (a.streaks?.gym?.days ?? -1))
+    const mine = role(code)
+    groups.push({ name: meta.name ?? g.name ?? 'Group', desc: meta.desc || null, tier: meta.tier || 'C', creator: canonCode(meta.by || '') === canonCode(code), admin: canonCode(meta.by || '') === canonCode(code) || !!mine.admin, competing: mine.plays !== false, removed: !!mine.kicked,
+      myRank: ranked.findIndex((m) => m.me) + 1 || null, size: members.length, leaderboard: ranked.map((m, i) => ({ rank: i + 1, name: m.me ? 'You' : m.name, weekScore: m.streaks?.week?.score ?? null, gymDays: m.streaks?.gym?.days ?? null, trainingNow: !!m.gym?.active })), members: members.filter((m) => !m.me) })
+  }
+  return { sex: p.sex ?? null, canLink: !!p.sex, requests, couple, family, groups }
 }
 const togetherBrief = (t) => ({ canLink: t.canLink, requests: t.requests.length,
   couple: t.couple && { status: t.couple.status, name: t.couple.name, gymDays: t.couple.partner?.streaks?.gym.days, trainingNow: t.couple.partner?.gym?.active, kcal: t.couple.partner?.food?.kcal, kcalTarget: t.couple.partner?.food?.target, location: t.couple.partner?.location?.now, updated: t.couple.partner?.at },
-  family: t.family && { name: t.family.name, members: t.family.members.map((m) => ({ name: m.name, gymDays: m.streaks?.gym.days, weekScore: m.streaks?.week?.score, kcal: m.food?.kcal, trainingNow: m.gym?.active })) } })
+  family: t.family && { name: t.family.name, members: t.family.members.map((m) => ({ name: m.name, gymDays: m.streaks?.gym.days, weekScore: m.streaks?.week?.score, kcal: m.food?.kcal, trainingNow: m.gym?.active })) },
+  groups: (t.groups || []).map((g) => ({ name: g.name, tier: g.tier, admin: g.admin, competing: g.competing, myRank: g.myRank, size: g.size, top: g.leaderboard.slice(0, 3) })) })
 /** Delete a user's card, inbox, their share in each circle and requests they sent. Call before deleting their own records. */
 async function purgeSpaces(sid, p) {
   const code = await shareCodeOf(sid); let n = 0; const del = async (id) => { await req(`${API}/ops/${id}`, { method: 'DELETE' }); n++ }
   for (const label of ['card', 'inbox']) { const sk = await spaceKeys(label, code); for (const r of await allOps()) if (r.data?.o === sk.owner) await del(r.id) }
   const circles = []; if (p?.couple?.code) circles.push(coupleSecret(code, p.couple.code)); if (p?.family?.code) circles.push(p.family.code)
   for (const sec of circles) { const sp = await readSpace(await spaceKeys('circle', sec)); for (const id of sp.ids[`share:${code}`] || []) await del(id) }
+  for (const g of p?.groups || []) { const sp = await readSpace(await spaceKeys('group', g.code)); for (const id of [...(sp.ids[`share:${code}`] || []), ...(sp.ids[`role:${canonCode(code)}`] || [])]) await del(id) }
   if (p?.couple?.code) { const sp = await readSpace(await spaceKeys('inbox', p.couple.code)); for (const id of sp.ids[`req:${code}`] || []) await del(id) }
   return n
 }
@@ -393,6 +406,10 @@ switch (cmd) {
   case 'keys': out(Object.keys(S.state).filter((k) => S.state[k].v != null).sort()); break
   case 'dump': { const o = {}; for (const k of Object.keys(S.state).sort()) if (S.state[k].v != null) o[k] = S.state[k].v; out(o); break }
   case 'get': out(val(S, args[0]) ?? null); break
+  case 'history': { const rows = []; for (const r of [...await allOps()].reverse()) { if (r.data?.o !== K.owner) continue
+      try { const x = JSON.parse(dec.decode(await decB(K.key, r.data.e))); if (x.k !== args[0]) continue; const v = x.v; const pick = args[1] ? args[1].split(',') : null
+        rows.push({ at: r.createdAt, d: x.d, v: pick && v && typeof v === 'object' ? Object.fromEntries(pick.map((f) => [f, v[f] === undefined ? null : (f === 'family' || f === 'couple') && v[f] ? { ...v[f], code: undefined } : v[f]])) : v }) } catch {} }
+    out(rows); break }
   case 'put': out({ id: await put(args[0], readJson(args[1])) }); break
   case 'del': out({ id: await put(args[0], null) }); break
   case 'pending': {

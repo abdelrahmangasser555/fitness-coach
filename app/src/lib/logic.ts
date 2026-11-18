@@ -245,7 +245,7 @@ export function calString(cal: Record<string, CalState>, today: string, n = 35) 
 /** Couples mode is for a husband and wife: exactly one man and one woman. */
 export function coupleAllowed(a?: string, b?: string): { ok: boolean; reason?: string } {
   if (!a || !b) return { ok: false, reason: 'Both of you need to set Male or Female in your profile first.' }
-  if (a === b) return { ok: false, reason: 'Couples mode is for a husband and wife: one man and one woman. You can still compete together in a family group.' }
+  if (a === b) return { ok: false, reason: 'Couples mode is for a husband and wife: one man and one woman. For friends, create a group on Home (+ → Add group) and send them the invite link or QR.' }
   return { ok: true }
 }
 

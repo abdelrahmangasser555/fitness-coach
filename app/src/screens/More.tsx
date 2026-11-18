@@ -25,10 +25,6 @@ export default function More(props: Props) {
   if (props.path === 'settings') return <Settings {...props} />
   const tiles: [string, FxName, string, string][] = [
     ['calendar', 'calendar', 'Detailed calendar', 'Each day: where you were, food, snaps, training'],
-    ['budget', 'budget', 'Budget', 'Food spending vs your monthly plan'],
-    ['pantry', 'pantry', 'Pantry & fridge', 'What’s at home, counts, and what mum is cooking'],
-    ['together', 'link', 'Couples & family', 'Compete with your partner or family, privately'],
-    ['talk', 'app', 'Talk to your coach', 'Chat, notes and reactions in one place, in English, Arabic or Franco'],
     ['notifications', 'bell', 'Notifications', 'Coach messages, kisses, nudges and memories'],
     ['settings', 'today', 'Profile & settings', 'Targets, reminders, Sync ID, devices'],
   ]
@@ -49,10 +45,10 @@ export default function More(props: Props) {
   )
 }
 
-function Back({ title, fx }: { title: string; fx?: FxName }) {
+function Back({ title, fx, to = 'more' }: { title: string; fx?: FxName; to?: string }) {
   return (
     <div className="mt-2 flex items-center gap-2">
-      <button onClick={() => go('more')} className="grid h-9 w-9 place-items-center rounded-full bg-secondary"><ArrowLeft size={18} /></button>
+      <button onClick={() => go(to)} className="grid h-9 w-9 place-items-center rounded-full bg-secondary"><ArrowLeft size={18} /></button>
       {fx && <Fx name={fx} size={40} />}
       <h1 className="text-[26px] font-bold tracking-tight">{title}</h1>
     </div>
@@ -60,7 +56,14 @@ function Back({ title, fx }: { title: string; fx?: FxName }) {
 }
 
 // ---------------- Budget ----------------
-function Budget() {
+/** This month's food spending (meal costs + logged expenses) against the plan. */
+export function monthSpend(p: { budget: { total: number } }, t: string, exps: Expense[]) {
+  const ym = t.slice(0, 7); let total = 0
+  for (let i = 1; i <= +t.slice(8, 10); i++) for (const m of getDay(`${ym}-${String(i).padStart(2, '0')}`)?.meals ?? []) total += m.cost || 0
+  for (const e of exps) total += e.amount
+  return { total, budget: p.budget.total, left: p.budget.total - total }
+}
+export function Budget() {
   useStoreVersion()
   const p = useProfile()!
   const t = useToday()
@@ -89,7 +92,7 @@ function Budget() {
   }
   return (
     <div>
-      <Back title="Budget" fx="budget" />
+      <Back title="Food budget" fx="budget" to="food" />
       <Card className="mt-4">
         <div className="text-[12px] font-medium text-muted-foreground">{fmtDate(`${ym}-01`, { month: 'long', year: 'numeric' })}</div>
         <div className="num mt-1 text-[34px] font-bold leading-none">{money(total)}<span className="ml-1 text-[14px] font-medium text-muted-foreground">of {money(b.total)}</span></div>

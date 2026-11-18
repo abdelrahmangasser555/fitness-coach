@@ -1,5 +1,5 @@
-// Couples & family UI: side-by-side board, head-to-head tug-of-war, weekly crown, family avatar wheel, member cards.
-import { useEffect, useMemo, useRef, useState } from 'react'
+// Couples & family UI: side-by-side board, head-to-head dominance bars, weekly crown, family avatar wheel, member cards.
+import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ChevronRight, Check, X } from 'lucide-react'
 import { Card, Button, Chip } from './ui'
@@ -8,7 +8,7 @@ import { Avatar } from './avatar'
 import { PeerAvatar, CoachBadge } from './peer-avatar'
 import { openSheet } from '@/lib/sheets'
 import { charSrc } from './char'
-import { cn, coachLabel } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import { go, toast } from '@/lib/app'
 import { acceptRequest, declineRequest, type Req, type Share } from '@/lib/together'
 import { addDays } from '@/lib/logic'
@@ -72,51 +72,55 @@ export function CoupleBoard({ me, partner, myAvatar }: { me: Share; partner: Sha
   )
 }
 
-function Tug({ l, r, label, unit, fx, lockR, partner }: { l?: number; r?: number; label: string; unit: string; fx: FxName; lockR?: boolean; partner: string }) {
+/** Dominance bar: each side takes its share of the total, so whoever is ahead literally owns more of the bar. */
+function Dominance({ l, r, label, unit, fx, lockR, partner }: { l?: number; r?: number; label: string; unit: string; fx: FxName; lockR?: boolean; partner: string }) {
   const known = l != null && r != null && !lockR
   const sum = (l ?? 0) + (r ?? 0)
-  const diff = known && sum ? ((l! - r!) / sum) : 0
-  const knot = 50 - diff * 42 // the leader pulls the knot to their side
-  const lead = !known || l === r ? null : l! > r! ? 'You' : first(partner)
+  const mine = !known ? 50 : sum ? (l! / sum) * 100 : 50
+  const shown = Math.max(14, Math.min(86, mine)) // the trailing side keeps a sliver so its number stays visible
+  const lead = !known || l === r ? null : l! > r! ? 'me' : 'p'
   return (
-    <div className="py-2.5">
+    <div className="py-2.5" data-dominance={label} data-share={Math.round(mine)} data-lead={lead ?? 'tie'}>
       <div className="flex items-center gap-2">
         <Fx name={fx} size={26} />
         <span className="flex-1 text-[13.5px] font-semibold">{label}</span>
-        <span className="text-[11.5px] text-muted-foreground">{!known ? '' : lead ? `${lead} +${Math.abs(l! - r!)} ${unit}` : 'Tied'}</span>
+        <span className="text-[11.5px] text-muted-foreground">{!known ? '' : lead ? <><b className="text-foreground">{lead === 'me' ? 'You' : first(partner)}</b> dominate{lead === 'me' ? '' : 's'} · +{Math.abs(l! - r!)} {unit}</> : sum ? 'Even' : 'Both at 0'}</span>
       </div>
-      <div className="mt-2 flex items-center gap-2.5">
-        <span className="num w-9 text-right text-[20px] font-extrabold" style={{ color: 'var(--move)' }}>{l ?? '–'}</span>
-        <div className="relative h-4 flex-1">
-          <div className="absolute inset-y-1 left-0 right-0 overflow-hidden rounded-full bg-secondary">
-            {known && <>
-              <motion.div className="absolute inset-y-0 left-0 rounded-l-full" style={{ background: 'linear-gradient(90deg, var(--move), var(--move-2))' }} initial={{ width: '50%' }} animate={{ width: `${knot}%` }} transition={{ type: 'spring', stiffness: 60, damping: 12 }} />
-              <motion.div className="absolute inset-y-0 right-0 rounded-r-full" style={{ background: 'linear-gradient(270deg, var(--violet), color-mix(in oklab, var(--violet) 60%, white))' }} initial={{ width: '50%' }} animate={{ width: `${100 - knot}%` }} transition={{ type: 'spring', stiffness: 60, damping: 12 }} />
-            </>}
-          </div>
-          <div className="absolute inset-y-0 left-1/2 w-px bg-foreground/30" />
-          {known && <motion.div className="absolute top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_2px_8px_rgba(0,0,0,.4)] ring-[3px] ring-[#e8423f]" initial={{ left: '50%' }} animate={{ left: `${knot}%` }} transition={{ type: 'spring', stiffness: 60, damping: 12 }} />}
-        </div>
-        {lockR ? <span className="w-9"><Fx name="lock" size={22} /></span> : <span className="num w-9 text-[20px] font-extrabold" style={{ color: 'var(--violet)' }}>{r ?? '–'}</span>}
+      <div className="mt-2 flex h-9 w-full overflow-hidden rounded-2xl bg-secondary">
+        {lockR ? (<>
+          <div className="flex items-center px-3 text-[18px] font-extrabold text-white" style={{ width: '50%', background: 'var(--move)' }}>{l ?? '–'}</div>
+          <div className="flex flex-1 items-center justify-end gap-1 px-3 text-muted-foreground"><Fx name="lock" size={20} /></div>
+        </>) : (<>
+          <motion.div className="relative flex items-center gap-1 px-3" initial={{ width: '50%' }} animate={{ width: `${shown}%` }} transition={{ type: 'spring', stiffness: 90, damping: 16 }}
+            style={{ background: 'var(--move)', opacity: lead === 'p' ? 0.45 : 1 }}>
+            <span className="num text-[18px] font-extrabold text-white">{l ?? '–'}</span>
+            {lead === 'me' && <Fx name="crown" size={20} className="ml-auto" />}
+          </motion.div>
+          <motion.div className="relative flex flex-1 items-center justify-end gap-1 px-3" style={{ background: 'var(--violet)', opacity: lead === 'me' ? 0.45 : 1 }}>
+            {lead === 'p' && <Fx name="crown" size={20} className="mr-auto" />}
+            <span className="num text-[18px] font-extrabold text-white">{r ?? '–'}</span>
+          </motion.div>
+        </>)}
       </div>
+      {known && sum > 0 && <div className="mt-1 flex justify-between text-[10.5px] text-muted-foreground"><span>You {Math.round(mine)}%</span><span>{first(partner)} {100 - Math.round(mine)}%</span></div>}
     </div>
   )
 }
 
-/** Per-streak tug-of-war plus the weekly score bar. */
+/** Per-streak dominance bars plus both gym weeks. */
 export function HeadToHead({ me, partner }: { me: Share; partner: Share }) {
   const ps = partner.streaks; const lock = !ps
   return (
     <Card className="mt-3">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2"><Fx name="rope" size={34} /><div><div className="text-[15px] font-semibold">Head-to-head</div><div className="text-[11.5px] text-muted-foreground">Verified streaks only · pull the knot your way</div></div></div>
+        <div className="flex items-center gap-2"><Fx name="crown" size={34} /><div><div className="text-[15px] font-semibold">Head-to-head</div><div className="text-[11.5px] text-muted-foreground">Verified streaks only · whoever leads takes more of the bar</div></div></div>
         <button onClick={() => go('streaks')} className="flex items-center gap-0.5 text-[12px] font-semibold text-[var(--gold)]">Calendar<ChevronRight size={14} /></button>
       </div>
       <div className="mt-1 divide-y divide-border">
-        <Tug label="Gym streak" unit="days" fx="workout" l={me.streaks?.gym.days} r={ps?.gym.days} lockR={lock} partner={partner.name} />
-        <Tug label="Daily snaps" unit="days" fx="photo" l={me.streaks?.snap.days} r={ps?.snap.days} lockR={lock} partner={partner.name} />
-        <Tug label="Food on target" unit="wk" fx="medal" l={me.streaks?.food.weeks} r={ps?.food.weeks} lockR={lock} partner={partner.name} />
-        <Tug label="This week’s points" unit="pts" fx="crown" l={me.streaks?.week.score} r={ps?.week.score} lockR={lock} partner={partner.name} />
+        <Dominance label="Gym streak" unit="days" fx="workout" l={me.streaks?.gym.days} r={ps?.gym.days} lockR={lock} partner={partner.name} />
+        <Dominance label="Daily snaps" unit="days" fx="photo" l={me.streaks?.snap.days} r={ps?.snap.days} lockR={lock} partner={partner.name} />
+        <Dominance label="Food on target" unit="wk" fx="medal" l={me.streaks?.food.weeks} r={ps?.food.weeks} lockR={lock} partner={partner.name} />
+        <Dominance label="This week’s points" unit="pts" fx="crown" l={me.streaks?.week.score} r={ps?.week.score} lockR={lock} partner={partner.name} />
       </div>
       <div className="mt-2 grid grid-cols-2 gap-2">
         <WeekStrip s={me} who="You" color="var(--move)" />
@@ -184,69 +188,6 @@ export function RequestBanner({ requests }: { requests: Req[] }) {
         <button aria-label="Accept" disabled={busy} onClick={async () => { setBusy(true); const x = await acceptRequest(r); toast(x.msg); setBusy(false) }} className="grid h-9 w-9 place-items-center rounded-full bg-[var(--fuel)] text-black"><Check size={16} strokeWidth={3} /></button>
       </div>
     </Card>
-  )
-}
-
-/** Family: a horizontal avatar wheel (scroll-snap). The centred member is selected. */
-export function FamilyWheel({ name, members, me, selected, onSelect, myAvatar }: { name: string; members: Share[]; me: string | null; selected: string | null; onSelect: (c: string) => void; myAvatar?: string }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const sel = selected ?? me
-  const scrollTo = (code: string, smooth = true) => { const el = ref.current?.querySelector<HTMLElement>(`[data-code="${code}"]`); if (el && ref.current) ref.current.scrollTo({ left: el.offsetLeft - ref.current.clientWidth / 2 + el.clientWidth / 2, behavior: smooth ? 'smooth' : 'auto' }) }
-  useEffect(() => { if (sel) scrollTo(sel, false) }, [members.length])
-  const onScroll = useMemo(() => { let t: number | undefined; return () => { clearTimeout(t); t = window.setTimeout(() => {
-    const box = ref.current; if (!box) return; const mid = box.scrollLeft + box.clientWidth / 2
-    let best: string | null = null, bd = 1e9
-    box.querySelectorAll<HTMLElement>('[data-code]').forEach((el) => { const c = el.offsetLeft + el.clientWidth / 2; if (Math.abs(c - mid) < bd) { bd = Math.abs(c - mid); best = el.dataset.code! } })
-    if (best && best !== sel) onSelect(best)
-  }, 120) } }, [sel, onSelect])
-  return (
-    <div className="-mx-4 mb-1">
-      <div className="flex items-center justify-between px-4"><div className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-muted-foreground"><Fx name="today" size={18} />{name}</div><button onClick={() => go('together')} className="text-[12px] font-semibold text-[var(--gold)]">Manage</button></div>
-      <div ref={ref} onScroll={onScroll} className="no-scrollbar flex snap-x snap-mandatory items-end gap-2 overflow-x-auto px-[calc(50%-44px)] pb-2 pt-3">
-        {members.map((m) => { const on = m.code === sel; const isMe = m.code === me; return (
-          <button key={m.code} data-code={m.code} onClick={() => { if (on && !isMe) openSheet({ kind: 'person', code: m.code }); else if (on && isMe) go('settings'); onSelect(m.code); scrollTo(m.code) }} className="flex w-[88px] shrink-0 snap-center flex-col items-center">
-            <motion.div animate={{ scale: on ? 1 : 0.72, opacity: on ? 1 : 0.6 }} transition={{ type: 'spring', stiffness: 300, damping: 24 }} className="relative">
-              {isMe ? <><ShareAvatar s={m} local={{ id: myAvatar, sex: m.sex }} size={76} ring={on ? 'var(--gold)' : undefined} /><CoachBadge /></> : <PeerAvatar s={m} size={76} ring={on ? 'var(--gold)' : undefined} />}
-              {m.streaks && <span className="num absolute -bottom-1 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-full bg-card px-1.5 text-[11px] font-bold ring-1 ring-border"><Fx name="flame" size={14} />{m.streaks.gym.days}</span>}
-            </motion.div>
-            <span className={cn('mt-2 max-w-full truncate text-[12px]', on ? 'font-bold' : 'text-muted-foreground')}>{isMe ? 'You' : first(m.name)}</span>
-          </button>) })}
-      </div>
-    </div>
-  )
-}
-
-export function MemberCard({ s }: { s: Share }) {
-  const st = s.streaks
-  return (
-    <div>
-      <Card className="relative overflow-hidden text-center">
-        <div className="pointer-events-none absolute -top-16 left-1/2 h-40 w-64 -translate-x-1/2 rounded-full opacity-30 blur-3xl" style={{ background: 'var(--violet)' }} />
-        <div className="relative flex flex-col items-center">
-          <button onClick={() => openSheet({ kind: 'person', code: s.code })} data-open-person={s.name} aria-label={`Open ${s.name}`}><PeerAvatar s={s} size={88} ring="var(--violet)" /></button>
-          <div className="mt-2 text-[22px] font-bold">{s.name}</div>
-          <div className="mt-0.5 flex items-center gap-1.5 text-[12.5px] text-muted-foreground"><Fx name="app" size={18} />{coachLabel(s.coachName)}</div>
-          <div className="mt-3 flex gap-2"><Button size="sm" variant="move" onClick={() => go(`dm?c=${encodeURIComponent(s.code)}`)} data-member-chat>Chat</Button><Button size="sm" variant="secondary" onClick={() => openSheet({ kind: 'person', code: s.code })}>Profile & nudge</Button></div>
-          {s.location?.now && <Chip className="mt-2"><span className="flex items-center gap-1"><Fx name={LOC[s.location.now][0]} size={16} />{LOC[s.location.now][1]} since {hm(s.location.since)}</span></Chip>}
-        </div>
-        {st ? (
-          <div className="relative mt-4 grid grid-cols-3 gap-2">
-            {([['Gym days', st.gym.days, st.gym.atRisk], ['Snap days', st.snap.days, false], ['Food weeks', st.food.weeks, st.food.atRisk]] as [string, number, boolean][]).map(([l, v, risk]) => (
-              <div key={l} className="rounded-2xl bg-secondary/60 py-2.5"><Fx name="flame" size={36} style={v ? undefined : { filter: 'grayscale(1) opacity(.45)' }} /><div className="num text-[22px] font-extrabold text-[var(--gold)]">{v}</div><div className="text-[11px] text-muted-foreground">{l}{risk ? ' · at risk' : ''}</div></div>
-            ))}
-            <div className="col-span-3 text-[12px] text-muted-foreground"><Fx name="crown" size={16} className="inline align-[-3px]" /> {st.week.score} pts this week · {st.week.gym} gym · {st.week.snap} snaps · {st.week.food} food days</div>
-          </div>
-        ) : <div className="relative mt-4 flex justify-center"><Locked what="Streaks" /></div>}
-        {s.food && (
-          <div className="relative mt-3 text-left">
-            <div className="flex justify-between text-[12px]"><span className="font-semibold">Fuel today</span><span className="num text-muted-foreground">{s.food.kcal.toLocaleString()} / {s.food.target.toLocaleString()} kcal</span></div>
-            <div className="mt-1 h-2 overflow-hidden rounded-full bg-secondary"><motion.div initial={{ width: 0 }} animate={{ width: `${Math.min(100, (s.food.kcal / Math.max(1, s.food.target)) * 100)}%` }} className="h-full rounded-full bg-[var(--violet)]" /></div>
-          </div>
-        )}
-      </Card>
-      {s.gym && <div className="mt-3"><WeekStrip s={s} who={first(s.name)} color="var(--violet)" /></div>}
-      <div className="mt-3"><SharedDetails s={s} /></div>
-    </div>
   )
 }
 

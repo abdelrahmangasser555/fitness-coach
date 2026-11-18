@@ -80,6 +80,22 @@ export function newFamilyCode() {
 }
 export function validFamilyCode(s: string) { const c = canonCode(s).replace(/^FAM/, ''); return c.length === 12 && [...c].every((ch) => ALPHA.includes(ch)) }
 export function prettyFamilyCode(s: string) { const c = canonCode(s).replace(/^FAM/, ''); return `FAM-${c.slice(0, 4)}-${c.slice(4, 8)}-${c.slice(8, 12)}` }
+export function newGroupCode() { return newFamilyCode().replace(/^FAM/, 'GRP') }
+export function validGroupCode(s: string) { const c = canonCode(s).replace(/^GRP/, ''); return c.length === 12 && [...c].every((ch) => ALPHA.includes(ch)) }
+export function prettyGroupCode(s: string) { const c = canonCode(s).replace(/^GRP/, ''); return `GRP-${c.slice(0, 4)}-${c.slice(4, 8)}-${c.slice(8, 12)}` }
+/** Find a FAM-/GRP- code anywhere in pasted text: a bare code, an invite link (#/f/… or #/g/…) or a whole chat message. */
+export function findCode(text: string, kind: 'FAM' | 'GRP'): string | null {
+  const t = (text || '').toUpperCase()
+  const link = t.match(kind === 'FAM' ? /#\/F\/([A-Z0-9-]{12,20})/ : /#\/G\/([A-Z0-9-]{12,20})/)
+  const cands = [link?.[1], ...(t.match(new RegExp(`${kind}[-\\s]*[A-Z0-9]{4}[-\\s]*[A-Z0-9]{4}[-\\s]*[A-Z0-9]{4}`, 'g')) ?? []), t]
+  for (const c of cands) {
+    if (!c) continue
+    // a bare 12-char string is only accepted when it can't be a partner code (FC + 10) or a Sync ID: that mix-up was the family-join bug
+    const k = canonCode(c); if (!k.startsWith(kind) && (k.startsWith('FC') || k.startsWith('FIT') || k.length !== 12)) continue
+    const v = kind === 'FAM' ? validFamilyCode(c) : validGroupCode(c); if (v) return kind === 'FAM' ? prettyFamilyCode(c) : prettyGroupCode(c)
+  }
+  return null
+}
 /** Keys for a shared space ("card", "inbox", "circle") identified by a secret string. */
 export async function deriveSpace(label: string, secret: string): Promise<Keys> {
   const s = canonCode(secret)

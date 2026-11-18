@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { motion } from 'framer-motion'
-import { Plus, Trash2, Pencil } from 'lucide-react'
+import { Plus, Trash2, Pencil, ChevronRight } from 'lucide-react'
 import { Bar, Button, Card, Chip, SectionTitle, Sheet } from '@/components/ui'
 import { Fx, type FxName } from '@/components/fx'
 import { Char } from '@/components/char'
@@ -8,10 +8,11 @@ import { Thumb } from '@/components/sheets'
 import { VBadge } from '@/components/badges'
 import { mealV } from '@/lib/logic'
 import { KcalBars } from '@/components/charts'
-import { useStoreVersion } from '@/lib/hooks'
+import { useKey, useStoreVersion } from '@/lib/hooks'
+import { monthSpend } from '@/screens/More'
 import { getDay, getPlan, updateDay, useDay, useProfile, useToday, money, toast, go } from '@/lib/app'
 import { openSheet } from '@/lib/sheets'
-import { addDays, adaptiveTarget, baseTargets, fmtDate, sumMacros, type FoodEntry } from '@/lib/model'
+import { K, addDays, adaptiveTarget, baseTargets, fmtDate, sumMacros, type Expense, type FoodEntry } from '@/lib/model'
 import { cn } from '@/lib/utils'
 
 const SRC_FX: Record<string, [FxName, string]> = { home: ['home', 'Home'], mum: ['mum', 'Mum'], outside: ['outside', 'Outside'], groceries: ['groceries', 'Groceries'] }
@@ -39,6 +40,7 @@ export default function Food() {
         <h1 className="text-[30px] font-bold tracking-tight">Food</h1>
         <div className="flex gap-2"><Button size="sm" variant="secondary" data-open-pantry onClick={() => go('pantry')}><Fx name="pantry" size={20} />Pantry</Button><Button size="sm" variant="move" onClick={() => openSheet({ kind: 'food', date })}><Plus size={15} /> Log</Button></div>
       </div>
+      <FoodBudgetCard />
       <div className="no-scrollbar -mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1">
         {days.map((d) => { const on = d === date; const lg = getDay(d); const has = (lg?.meals?.length ?? 0) > 0; return (
           <button key={d} onClick={() => setDate(d)} className={cn('flex min-w-[46px] flex-1 flex-col items-center rounded-2xl py-2 ring-1 transition', on ? 'bg-primary text-primary-foreground ring-transparent' : 'bg-card ring-border')}>
@@ -109,5 +111,22 @@ export default function Food() {
         </div>)}
       </Sheet>
     </div>
+  )
+}
+
+/** Food budget at a glance; opens the full budget page. */
+function FoodBudgetCard() {
+  const p = useProfile()!; const t = useToday(); const exps = useKey<Expense[]>(K.exp(t.slice(0, 7))) ?? []
+  const s = monthSpend(p, t, exps)
+  return (
+    <button onClick={() => go('budget')} data-open-budget className="mt-3 flex w-full items-center gap-3 rounded-[22px] bg-card px-3.5 py-3 text-left ring-1 ring-border">
+      <Fx name="budget" size={40} />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline justify-between"><span className="text-[14px] font-semibold">Food budget</span><span className="num text-[12.5px] text-muted-foreground">{money(s.total)} / {money(s.budget)}</span></div>
+        <Bar className="mt-1.5 h-2" value={s.total} max={Math.max(1, s.budget)} color="var(--gold)" />
+        <div className="mt-1 text-[11.5px] text-muted-foreground">{s.left >= 0 ? `${money(s.left)} left this month` : `${money(-s.left)} over this month`}</div>
+      </div>
+      <ChevronRight size={18} className="text-muted-foreground" />
+    </button>
   )
 }

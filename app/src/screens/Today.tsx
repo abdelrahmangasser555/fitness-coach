@@ -10,6 +10,7 @@ import { Char } from '@/components/char'
 import { useKey, useStoreVersion } from '@/lib/hooks'
 import { go, getDay, getPlan, updateDay, useDay, useProfile, useToday, money } from '@/lib/app'
 import { openSheet } from '@/lib/sheets'
+import { openCtx } from '@/lib/ctx'
 import { K, adaptiveTarget, baseTargets, fmtDate, gymWindow, sessionFor, sumMacros, type BodyDay, type CoachNote, type DayPlan, type Loc, type Pantry } from '@/lib/model'
 import { autoPlan } from '@/lib/planner'
 import { InstallCard } from '@/screens/More'
@@ -26,7 +27,9 @@ import { Mascot } from '@/components/mascot'
 import { useTodayWorkout } from '@/components/training'
 import { useCoachUnread, coachMood } from '@/lib/coachchat'
 import { useCoachEta } from '@/screens/Talk'
-import { CoupleBoard, HeadToHead, FamilyWheel, MemberCard, RequestBanner, SharedDetails } from '@/components/together'
+import { CoupleBoard, HeadToHead, RequestBanner, SharedDetails } from '@/components/together'
+import { ContextWheel, TogetherStart, useActiveCtx, useContexts } from '@/components/wheel'
+import { FamilyBoard, GroupBoard } from '@/components/groups'
 
 export default function Today() {
   useStoreVersion()
@@ -41,13 +44,12 @@ export default function Today() {
   const loc = nowLoc(date) ?? day?.location
   const streaks = useStreaks(p)
   const tv = useTogether()
-  const [sel, setSel] = useState<string | null>(null)
   const tw = useTodayWorkout()
   const coachUnread = useCoachUnread(); const eta = useCoachEta()
-  const member = tv.family?.members.find((m) => m.code === sel && m.code !== tv.code)
   const partner = tv.couple?.status === 'active' ? tv.couple.partner : undefined
   const meShare = shareCore(p, tv.code ?? '', ALL_ON)
-  const wheel = tv.family && tv.family.members.length > 1 ? <FamilyWheel name={tv.family.name} members={tv.family.members} me={tv.code} selected={sel} onSelect={setSel} myAvatar={p.avatar} /> : null
+  const ctxs = useContexts(); const ctx = useActiveCtx(ctxs)
+  const showCouple = ctx === 'partner' && !!partner
   const eaten = sumMacros(day?.meals ?? [])
   const adapt = adaptiveTarget(p, date, getDay, getPlan)
   const base = baseTargets(p)
@@ -65,24 +67,27 @@ export default function Today() {
   const note = notes?.[notes.length - 1]
   const allDone = eaten.kcal > 0 && eaten.kcal <= tKcal * 1.05 && eaten.protein >= tProt * 0.9 && trainMin >= 20
 
-  if (member) return (<div>{wheel}<MemberCard s={member} /></div>)
   return (
     <div>
-      {wheel}
+      {ctxs.length > 0 && <ContextWheel items={ctxs} active={ctx} />}
       <RequestBanner requests={tv.requests} />
-      {partner ? (<>
+      {ctx === 'family' && <FamilyBoard />}
+      {ctx?.startsWith('g:') && <GroupBoard code={ctx.slice(2)} />}
+      {showCouple ? (<>
         <div className="flex justify-end"><CoachTimer /></div>
         <CoupleBoard me={meShare} partner={partner} myAvatar={p.avatar} />
         <HeadToHead me={meShare} partner={partner} />
       </>) : (<>
-      <div className="flex items-center gap-3 pt-1">
+      {ctxs.length === 0 && <div className="flex items-center gap-3 pt-1">
           <MeAvatar id={p.avatar} sex={p.sex} size={52} ring="var(--gold)"  />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2"><span className="truncate text-[12.5px] font-medium uppercase tracking-wide text-muted-foreground">{fmtDate(date, { weekday: 'short', day: 'numeric', month: 'short' })}</span><CoachTimer /></div>
             <h1 className="truncate text-[27px] font-bold leading-tight tracking-tight">{greet}{p.name ? `, ${p.name.split(' ')[0]}` : ''}</h1>
           </div>
-        </div>
-        {tv.couple?.status === 'pending' && <button onClick={() => go('together')} className="mt-3 flex w-full items-center gap-2 rounded-2xl bg-secondary/70 px-3 py-2 text-left text-[12.5px] text-muted-foreground"><Fx name="link" size={22} />Waiting for {tv.couple.name ?? 'your partner'} to accept your link…</button>}
+        </div>}
+        {ctxs.length === 0 && <TogetherStart />}
+        {ctxs.length > 0 && <div className="mt-2 flex items-center justify-between"><span className="text-[12.5px] font-medium uppercase tracking-wide text-muted-foreground">{greet}{p.name ? `, ${p.name.split(' ')[0]}` : ''}</span><CoachTimer /></div>}
+        {tv.couple?.status === 'pending' && ctx === 'partner' && <button onClick={() => openCtx({ kind: 'partnerOpts' })} className="mt-3 flex w-full items-center gap-2 rounded-2xl bg-secondary/70 px-3 py-2 text-left text-[12.5px] text-muted-foreground"><Fx name="link" size={22} />Waiting for {tv.couple.name ?? 'your partner'} to accept your link…</button>}
         <StreakPanel s={streaks} />
       </>)}
       <MilestoneCelebration s={streaks} />
@@ -109,8 +114,8 @@ export default function Today() {
       </motion.button>
 
       <LocationCard p={p} date={date} isGymDay={isGymDay} />
-      {partner && <StreakPanel s={streaks} />}
-      {partner && <div className="mt-3"><SharedDetails s={partner} /></div>}
+      {showCouple && <StreakPanel s={streaks} />}
+      {showCouple && partner && <div className="mt-3"><SharedDetails s={partner} /></div>}
 
       <NotifyCard />
 

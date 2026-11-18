@@ -45,7 +45,7 @@ export default function PantryScreen() {
   return (
     <div data-pantry>
       <div className="mt-2 flex items-center gap-2">
-        <button aria-label="Back" onClick={() => history.length > 1 ? history.back() : go('more')} className="grid h-9 w-9 place-items-center rounded-full bg-secondary"><ArrowLeft size={18} /></button>
+        <button aria-label="Back" onClick={() => go('food')} className="grid h-9 w-9 place-items-center rounded-full bg-secondary"><ArrowLeft size={18} /></button>
         <Fx name="pantry" size={40} /><h1 className="text-[26px] font-bold tracking-tight">Pantry & fridge</h1>
       </div>
       <p className="mt-1 text-[13px] text-muted-foreground">What’s at home right now. When you’re home, your coach plans meals from it and takes off what you use.</p>

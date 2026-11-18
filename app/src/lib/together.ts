@@ -9,7 +9,7 @@
 import { useSyncExternalStore } from 'react'
 import { get as idbGet, set as idbSet } from 'idb-keyval'
 import { store } from './store'
-import { deriveSpace, encryptJson, decryptJson, encryptBytes, decryptBytes, shareCode, canonCode, prettyShareCode, validShareCode, validSyncId, newFamilyCode, validFamilyCode, prettyFamilyCode, type Keys } from './crypto'
+import { deriveSpace, encryptJson, decryptJson, encryptBytes, decryptBytes, shareCode, canonCode, prettyShareCode, validShareCode, validSyncId, newFamilyCode, validFamilyCode, prettyFamilyCode, findCode, type Keys } from './crypto'
 import { K, today, sumMacros, PRIVACY_DEFAULT, type BodyDay, type DayLog, type DayPlan, type LocDay, type Privacy, type Profile } from './model'
 import { autoTargets, calString, coupleAllowed, currentLoc, mealV, weekScore } from './logic'
 import { streaksNow } from './live'
@@ -165,7 +165,7 @@ async function hdAvatar(p: Profile, code: string): Promise<HdRef | undefined> {
     const ref: HdRef = { chunks, w: c.width, h: c.height, src: p.avatar }; localStorage.setItem(lk, JSON.stringify(ref)); return ref
   } catch { return undefined }
 }
-export function privacyOf(p: Profile | undefined, mode: 'couple' | 'family'): Privacy { return { ...PRIVACY_DEFAULT[mode], ...(p?.privacy?.[mode] || {}) } }
+export function privacyOf(p: Profile | undefined, mode: 'couple' | 'family' | 'group'): Privacy { return { ...PRIVACY_DEFAULT[mode], ...(p?.privacy?.[mode] || {}) } }
 /** Everything I'd share under a privacy setting, without images (sync, also used for "my" side of the couple view). */
 export function shareCore(p: Profile, code: string, pr: Privacy): Share {
   const t = today()
@@ -191,7 +191,7 @@ export function shareCore(p: Profile, code: string, pr: Privacy): Share {
   return out
 }
 export const ALL_ON: Privacy = { streaks: true, gym: true, food: true, location: true, snaps: true, weight: true }
-async function buildShare(mode: 'couple' | 'family'): Promise<Share | null> {
+export async function buildShare(mode: 'couple' | 'family' | 'group'): Promise<Share | null> {
   const p = prof(); const code = await getMyCode(); if (!p || !code) return null
   const out = shareCore(p, code, privacyOf(p, mode))
   out.avatar = await tinyImage(p.avatar, 96, 0.8); out.avatarHd = await hdAvatar(p, code)
@@ -202,7 +202,7 @@ const sig = (s: unknown) => JSON.stringify(s, (k, v) => (k === 'at' ? undefined 
 
 // ---------------- sync loop ----------------
 const lastPub: Record<string, { sig: string; at: number }> = {}
-async function publish(sp: Space, k: string, v: unknown, minGapMs = 120_000, force = false) {
+export async function publish(sp: Space, k: string, v: unknown, minGapMs = 120_000, force = false) {
   const s = sig(v); const l = lastPub[sp.id + k]
   const remote = val<unknown>(sp, k)
   if (!force && remote && sig(remote) === s) { lastPub[sp.id + k] = { sig: s, at: Date.now() }; return }
@@ -245,6 +245,8 @@ async function readCard(code: string) { const sp = await space('card', code); aw
 export async function linkPartner(input: string): Promise<{ ok: boolean; msg: string }> {
   const p = prof(); const mine = await getMyCode(); if (!p || !mine) return { ok: false, msg: 'Open your profile first.' }
   const code = await partnerCodeFrom(input)
+  if (!code && findCode(input, 'FAM')) return { ok: false, msg: 'That’s a family invite, not a partner code. Use Join family (Home → +).' }
+  if (!code && findCode(input, 'GRP')) return { ok: false, msg: 'That’s a group invite, not a partner code. Use Join group (Home → +).' }
   if (!code) return { ok: false, msg: 'That doesn’t look like a partner code (FC-XXXXX-XXXXX) or a Sync ID.' }
   if (code === mine) return { ok: false, msg: 'That’s your own code. Enter your partner’s.' }
   const card = await readCard(code)
@@ -283,28 +285,48 @@ export async function createFamily(name: string) {
   await store.put(K.profile, { ...p, family: { code, name: name.trim() || `${p.name || 'My'} family`, joined: new Date().toISOString(), owner: true } })
   await tick(true)
 }
+/** Why a pasted invite isn't a family code, in words people understand. */
+export function notFamilyHint(input: string): string {
+  const c = canonCode(input)
+  if (findCode(input, 'GRP')) return 'That’s a group invite. Use “Join group” instead.'
+  if (validShareCode(input) || /FC[A-Z0-9]{10}/.test(c)) return 'That’s a partner code (FC-…), not a family invite. Ask whoever created the family for the family link or its FAM-… code (Home → + → Invite to family).'
+  if (validSyncId(input)) return 'That’s a private Sync ID, not a family invite. Never share Sync IDs. Ask for the family link or its FAM-… code.'
+  return 'Paste the family invite link or its code (FAM-XXXX-XXXX-XXXX).'
+}
+/** Read a shared space from scratch (forget what this device cached), e.g. a family/group that was just created elsewhere. */
+export async function rescanSpace(sp: Space) { sp.top = ''; await scan() }
+export const familyInviteLink = (code: string) => `${location.origin}${location.pathname}#/f/${prettyFamilyCode(code)}`
+/** Look a family up by code without joining it (invite preview). */
+export async function peekFamily(code: string): Promise<{ name: string; members: Share[] } | null> {
+  const sp = await space('circle', code); await scan(); if (!val(sp, 'meta')) await rescanSpace(sp)
+  const meta = val<{ name: string }>(sp, 'meta'); if (!meta) return null
+  return { name: meta.name, members: Object.entries(sp.entries).filter(([k, e]) => k.startsWith('share:') && e.v).map(([, e]) => e.v as Share) }
+}
 export async function joinFamily(input: string): Promise<{ ok: boolean; msg: string }> {
-  const p = prof(); if (!p) return { ok: false, msg: '' }
-  if (!validFamilyCode(input)) return { ok: false, msg: 'Family codes look like FAM-XXXX-XXXX-XXXX.' }
-  const code = prettyFamilyCode(input); const sp = await space('circle', code); await scan()
-  const meta = val<{ name: string }>(sp, 'meta')
-  if (!meta) return { ok: false, msg: 'No family found with that code. Check it with whoever created the family.' }
-  await store.put(K.profile, { ...p, family: { code, name: meta.name, joined: new Date().toISOString() } })
-  await tick(true)
-  return { ok: true, msg: `You joined ${meta.name} 🎉` }
+  try {
+    const p = prof(); if (!p) return { ok: false, msg: 'Your profile is still loading. Try again in a second.' }
+    const code = findCode(input, 'FAM'); if (!code) return { ok: false, msg: notFamilyHint(input) }
+    if (p.family && canonCode(p.family.code) === canonCode(code)) return { ok: true, msg: `You’re already in ${p.family.name ?? 'this family'}` }
+    const fam = await peekFamily(code)
+    if (!fam) return { ok: false, msg: 'No family found with that code. Check it with whoever created the family.' }
+    await store.put(K.profile, { ...(prof() ?? p), family: { code, name: fam.name, joined: new Date().toISOString() } })
+    void tick(true).catch(() => {})
+    return { ok: true, msg: `You joined ${fam.name} 🎉` }
+  } catch (e) { return { ok: false, msg: `Couldn’t join right now: ${(e as Error).message}. Check your connection and try again.` } }
 }
 export async function leaveFamily() {
   const p = prof(); const mine = await getMyCode(); if (!p?.family || !mine) return
   await putSpace(await space('circle', p.family.code), `share:${mine}`, null)
   const { family: _f, ...rest } = p; await store.put(K.profile, rest)
 }
-export async function setPrivacy(mode: 'couple' | 'family', key: keyof Privacy, on: boolean) {
+export async function setPrivacy(mode: 'couple' | 'family' | 'group', key: keyof Privacy, on: boolean) {
   const p = prof(); if (!p) return
   await store.put(K.profile, { ...p, privacy: { ...(p.privacy || {}), [mode]: { ...privacyOf(p, mode), [key]: on } } })
   void tick(true)
 }
 /** Called before account deletion: remove my shared records from every circle. */
-export async function leaveAll() { try { await unlinkPartner() } catch { /* ignore */ } try { await leaveFamily() } catch { /* ignore */ } }
+export const leaveHooks: (() => Promise<void>)[] = []
+export async function leaveAll() { try { await unlinkPartner() } catch { /* ignore */ } try { await leaveFamily() } catch { /* ignore */ } for (const f of leaveHooks) await f().catch(() => {}) }
 
 // ---------------- view ----------------
 export interface TogetherView {

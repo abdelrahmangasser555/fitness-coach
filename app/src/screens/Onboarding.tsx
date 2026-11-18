@@ -14,6 +14,7 @@ import { DEFAULT_PROFILE, DOW, K, autoTargets, gymDays, gymWindow, type DayKind,
 import { enablePush, pushSupport } from '@/lib/push'
 import { cn } from '@/lib/utils'
 import { money, toast } from '@/lib/app'
+import { JoinForm, PartnerForm, groupIconSrc } from '@/components/groups'
 
 type Props = { sid: string | null; onSid: (s: string) => Promise<void>; onDone: () => void }
 
@@ -26,6 +27,7 @@ const STEPS: { key: string; fx: FxName; char?: CharName; title: string; sub: str
   { key: 'budget', char: 'food', fx: 'budget', title: 'Monthly food budget', sub: 'Split it the way you actually spend.' },
   { key: 'coach', fx: 'app', title: 'Meet your coach', sub: 'Give your coach a name. Chat with them any time from Home.' },
   { key: 'remind', fx: 'photo', title: 'Gentle reminders', sub: 'Daily snap, meals and training. After a week they move to when you’re usually free at home.' },
+  { key: 'together', fx: 'link', title: 'Train together', sub: 'Last step: join a group, add your partner’s code, or join your family. You can skip and do it from Home.' },
   { key: 'done', char: 'celebrate', fx: 'app', title: 'You’re all set', sub: 'Keep your Sync ID safe. It’s your key on any device.' },
 ]
 const FOCUS = ['Lower belly fat', 'Firmer muscle', 'Strength', 'Energy', 'Better sleep', 'Flexibility']
@@ -54,10 +56,12 @@ export default function Onboarding({ sid, onSid, onDone }: Props) {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [pushMsg, setPushMsg] = useState<string | null>(null)
+  const [tg, setTg] = useState<'g' | 'p' | 'f'>('g')
   const set = (patch: Partial<Profile>) => setP((x) => ({ ...x, ...patch }))
   const targets = useMemo(() => autoTargets(p), [p])
 
-  const save = async (patch: Partial<Profile> = {}) => { const np = { ...p, ...patch }; setP(np); await store.put(K.profile, np) }
+  // links made during setup (group / partner / family) are written straight to the stored profile: keep them
+  const save = async (patch: Partial<Profile> = {}) => { const cur = store.get<Profile>(K.profile); const np = { ...p, ...patch, couple: cur?.couple ?? p.couple, family: cur?.family ?? p.family, groups: cur?.groups ?? p.groups }; setP(np); await store.put(K.profile, np) }
   const next = async () => { setDir(1); await save(); setStep((s) => Math.min(STEPS.length - 1, s + 1)) }
   const back = () => { setDir(-1); setStep((s) => Math.max(0, s - 1)) }
 
@@ -151,6 +155,14 @@ export default function Onboarding({ sid, onSid, onDone }: Props) {
               <Label hint="optional">Athletic background</Label>
               <Input value={p.athletic ?? ''} onChange={(e) => set({ athletic: e.target.value })} placeholder="e.g. Gymnastics until 17" />
             </>)}
+            {S.key === 'together' && (<div data-onb-together>
+              <Segmented value={tg} onChange={setTg} options={[{ value: 'g', label: 'Group' }, { value: 'p', label: 'Partner' }, { value: 'f', label: 'Family' }]} />
+              <div className="mt-4">
+                {tg === 'g' && <><div className="mb-3 flex -space-x-3">{(['girls', 'boys', 'geeks', 'nerds'] as const).map((n) => <img key={n} src={groupIconSrc(n, 48)} className="h-12 w-12 rounded-full ring-2 ring-background" alt="" />)}</div><JoinForm type="g" onJoined={() => toast('You’re in! Tap Continue')} /><p className="mt-2 text-[12px] text-muted-foreground">No invite? Create your own group from Home after setup (+ → Add group).</p></>}
+                {tg === 'p' && <PartnerForm />}
+                {tg === 'f' && <><Char name="family" size={110} /><JoinForm type="f" onJoined={() => toast('You’re in! Tap Continue')} /></>}
+              </div>
+            </div>)}
             {S.key === 'body' && (<div className="space-y-3">
               <Label>Age</Label><Stepper value={p.age} onChange={(v) => set({ age: v })} min={14} max={80} unit="yrs" />
               <Label>Height</Label><Stepper value={p.heightCm} onChange={(v) => set({ heightCm: v })} min={140} max={210} unit="cm" />

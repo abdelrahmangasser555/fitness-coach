@@ -35,14 +35,19 @@ export interface Profile {
   targetWeightKg?: number
   couple?: { code: string; name?: string; sex?: 'male' | 'female'; status: 'pending' | 'active'; since: string; incoming?: boolean }
   family?: { code: string; name?: string; joined: string; owner?: boolean }
-  privacy?: { couple?: Privacy; family?: Privacy }
+  /** Groups I'm in (code = GRP-…). The group's own name/image/roles live in its shared space. */
+  groups?: { code: string; name?: string; joined: string; owner?: boolean }[]
+  privacy?: { couple?: Privacy; family?: Privacy; group?: Privacy }
+  /** Joined from an invite link with the short setup (name, sex, background only). */
+  quick?: boolean
   createdAt: string
 }
 
 export interface Privacy { streaks: boolean; gym: boolean; food: boolean; location: boolean; snaps: boolean; weight: boolean }
-export const PRIVACY_DEFAULT: Record<'couple' | 'family', Privacy> = {
+export const PRIVACY_DEFAULT: Record<'couple' | 'family' | 'group', Privacy> = {
   couple: { streaks: true, gym: true, food: true, location: true, snaps: false, weight: false },
   family: { streaks: true, gym: true, food: false, location: false, snaps: false, weight: false },
+  group: { streaks: true, gym: true, food: false, location: false, snaps: false, weight: false },
 }
 
 export interface FoodEntry extends Macros, Reviewable {

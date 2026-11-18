@@ -3,13 +3,17 @@ import { coachLabel } from '@/lib/utils'
 // Couples & family settings: partner code, link / accept / unlink, family create / join / leave,
 // per-mode privacy toggles, and naming your own AI coach.
 import { useEffect, useState } from 'react'
-import { ArrowLeft, Copy, LogOut, Users } from 'lucide-react'
+import { ArrowLeft, Copy, LogOut, QrCode, Users } from 'lucide-react'
+import { JoinForm } from '@/components/groups'
+import { openCtx } from '@/lib/ctx'
+import { store } from '@/lib/store'
+import { K, type Profile } from '@/lib/model'
 import { Button, Card, Input, SectionTitle, Segmented } from '@/components/ui'
 import { Fx, type FxName } from '@/components/fx'
 import { Char } from '@/components/char'
 import { ShareAvatar, Toggle, RequestBanner } from '@/components/together'
 import { go, toast, updateProfile, useProfile } from '@/lib/app'
-import { createFamily, joinFamily, leaveFamily, linkPartner, privacyOf, setPrivacy, tick, unlinkPartner, useTogether, warmCode } from '@/lib/together'
+import { createFamily, leaveFamily, linkPartner, privacyOf, setPrivacy, tick, unlinkPartner, useTogether, warmCode } from '@/lib/together'
 import type { Privacy } from '@/lib/model'
 
 const ROWS: [keyof Privacy, FxName, string, string][] = [
@@ -25,7 +29,6 @@ export default function Together() {
   const p = useProfile()!
   const tv = useTogether()
   const [code, setCode] = useState('')
-  const [fam, setFam] = useState('')
   const [famName, setFamName] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
@@ -35,7 +38,7 @@ export default function Together() {
   const c = tv.couple
   return (
     <div>
-      <div className="mt-2 flex items-center gap-2"><button onClick={() => go('more')} className="grid h-9 w-9 place-items-center rounded-full bg-secondary"><ArrowLeft size={18} /></button><Fx name="link" size={40} /><h1 className="text-[26px] font-bold tracking-tight">Together</h1></div>
+      <div className="mt-2 flex items-center gap-2"><button onClick={() => go('today')} className="grid h-9 w-9 place-items-center rounded-full bg-secondary"><ArrowLeft size={18} /></button><Fx name="link" size={40} /><h1 className="text-[26px] font-bold tracking-tight">Together</h1></div>
       <Card className="mt-3 flex items-center gap-2 overflow-hidden bg-gradient-to-br from-[var(--move)]/12 via-transparent to-[var(--violet)]/15">
         <Char name="couple" size={118} />
         <div className="min-w-0 flex-1">
@@ -44,7 +47,7 @@ export default function Together() {
         </div>
       </Card>
 
-      <SectionTitle sub="Give this to your partner or family. It can’t open your data.">Your partner code</SectionTitle>
+      <SectionTitle sub="For your husband or wife only. It can’t open your data. Families and groups use invite links.">Your partner code</SectionTitle>
       <Card className="flex items-center gap-3">
         <div className="num flex-1 text-[22px] font-bold tracking-wider">{tv.code ?? '…'}</div>
         <Button size="sm" variant="secondary" onClick={() => tv.code && copy(tv.code, 'Partner code')}><Copy size={14} /> Copy</Button>
@@ -88,13 +91,13 @@ export default function Together() {
       {!tv.family ? (
         <Card>
           <div className="flex items-center gap-3"><Char name="family" size={96} still /><div className="text-[13px] text-muted-foreground">Create a family and share its code, or join one. Everyone keeps their own coach and their own privacy.</div></div>
-          <div className="mt-3 flex gap-2"><Input value={famName} onChange={(e) => setFamName(e.target.value)} placeholder={`${p.name || 'Our'} family`} /><Button variant="train" onClick={async () => { setBusy(true); await createFamily(famName); setBusy(false); toast('Family created 🎉') }} disabled={busy}><Users size={16} /> Create</Button></div>
-          <div className="mt-2 flex gap-2"><Input value={fam} onChange={(e) => setFam(e.target.value)} placeholder="FAM-XXXX-XXXX-XXXX" autoCapitalize="characters" /><Button variant="secondary" disabled={busy || !fam.trim()} onClick={async () => { setBusy(true); const r = await joinFamily(fam); toast(r.msg); setBusy(false) }}>Join</Button></div>
+          <div className="mt-3 flex gap-2"><Input value={famName} onChange={(e) => setFamName(e.target.value)} placeholder={`${p.name || 'Our'} family`} /><Button variant="train" onClick={async () => { setBusy(true); try { await createFamily(famName); toast('Family created 🎉'); const c = store.get<Profile>(K.profile)?.family?.code; if (c) openCtx({ kind: 'invite', type: 'f', code: c }) } catch (e) { toast((e as Error).message) } finally { setBusy(false) } }} disabled={busy}><Users size={16} /> Create</Button></div>
+          <div className="mt-3"><JoinForm type="f" compact /></div>
         </Card>
       ) : (
         <Card>
           <div className="flex items-center justify-between"><div><div className="text-[16px] font-bold">{tv.family.name}</div><div className="text-[12px] text-muted-foreground">{tv.family.members.length} member{tv.family.members.length === 1 ? '' : 's'}</div></div>
-            <Button size="sm" variant="secondary" onClick={() => copy(tv.family!.code, 'Family code')}><Copy size={14} /> {tv.family.code}</Button></div>
+            <Button size="sm" variant="secondary" onClick={() => openCtx({ kind: 'invite', type: 'f', code: tv.family!.code })} data-family-invite><QrCode size={14} /> Invite link</Button></div>
           <div className="no-scrollbar mt-3 flex gap-3 overflow-x-auto">
             {tv.family.members.map((m) => <div key={m.code} className="flex w-16 shrink-0 flex-col items-center"><ShareAvatar s={m} size={52} /><span className="mt-1 max-w-full truncate text-[11.5px]">{m.code === tv.code ? 'You' : m.name.split(' ')[0]}</span><span className="max-w-full truncate text-[10px] text-muted-foreground">{m.coachName ? coachLabel(m.coachName) : 'Coach —'}</span></div>)}
           </div>
@@ -104,6 +107,11 @@ export default function Together() {
       <SectionTitle sub="What your family can see">Family privacy</SectionTitle>
       <Card className="divide-y divide-border py-1">
         {ROWS.map(([k, fx, l, h]) => <Toggle key={k} on={privacyOf(p, 'family')[k]} onChange={(v) => setPrivacy('family', k, v)} label={l} fx={fx} hint={h} />)}
+      </Card>
+
+      <SectionTitle sub="Groups are bigger and looser: share less by default">Group privacy</SectionTitle>
+      <Card className="divide-y divide-border py-1" data-group-privacy>
+        {ROWS.map(([k, fx, l, h]) => <Toggle key={k} on={privacyOf(p, 'group')[k]} onChange={(v) => setPrivacy('group', k, v)} label={l} fx={fx} hint={h} />)}
       </Card>
 
       <SectionTitle sub="Shown on your coach’s notes and to your family">Name your AI coach</SectionTitle>

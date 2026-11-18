@@ -1,4 +1,5 @@
 // Partner / family 1:1 chat (#/dm?c=<partner code>): text, photos, videos, voice notes, kisses and nudges.
+import { feedback } from '@/lib/feedback'
 import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Images, Heart, Camera, UserRound, BookHeart } from 'lucide-react'
@@ -22,7 +23,7 @@ export default function Chat() {
   const first = (peer?.name || 'Chat').split(' ')[0]
   const back = () => (history.length > 1 ? history.back() : go('today'))
   const lastMine = [...th.msgs].reverse().find((m) => m.from === th.me)
-  const run = async (label: string, f: () => Promise<unknown>) => { setBusy(label); try { await f() } catch (e) { toast((e as Error).message) } finally { setBusy(null) } }
+  const run = async (label: string, f: () => Promise<unknown>) => { setBusy(label); try { await f(); feedback('send') } catch (e) { feedback('error'); toast((e as Error).message) } finally { setBusy(null) } }
   const onFile = (f: File, kind: 'image' | 'video') => code && run(kind === 'video' ? 'Preparing video…' : 'Sending photo…', async () => {
     if (kind === 'video') { const v = await prepVideo(f, (p) => setBusy(`Shrinking video… ${Math.round(p * 100)}%`)); await sendMedia(code, { kind: 'video', ...v }, undefined, (p) => setBusy(`Uploading video… ${Math.round(p * 100)}%`)) }
     else { const im = await prepImage(f); await sendMedia(code, { kind: 'image', ...im }, undefined, (p) => setBusy(`Sending photo… ${Math.round(p * 100)}%`)) }

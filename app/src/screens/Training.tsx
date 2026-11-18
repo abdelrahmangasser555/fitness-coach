@@ -1,4 +1,5 @@
 // Locked training mode. While `train:active` is set, the whole app is this screen: only Add food, Take a snap and Finish.
+import { feedback } from '@/lib/feedback'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Check, Eye, Minus, Plus, Play, Loader2, SkipForward, Timer, Camera, PenLine, Trash2 } from 'lucide-react'
@@ -125,6 +126,7 @@ export default function Training() {
       localStorage.removeItem(`fc.train.${s!.id}`)
       await store.put(K.active, null)
       void (globalThis as unknown as { __fcTick?: (f: boolean) => Promise<void> }).__fcTick?.(true)
+      feedback('success')
       setFinish(false)
       toast(discard ? 'Session discarded' : 'Session saved. Well done, alhamdulillah 💪')
       go(discard ? 'today' : `train?s=${s!.id}`)

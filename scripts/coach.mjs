@@ -254,6 +254,13 @@ async function peerPushes(S, u, now) {
   return sent
 }
 // ---------------- talk to coach ----------------
+/** 👍/👎 on one of the user's coach-chat messages: `creact:<msgId>` {r, at}; pushes "<Coach> liked your message". */
+async function reactTo(S, m, r, quiet) {
+  const at = new Date().toISOString(); await put(`creact:${m.id}`, { r, at })
+  const coach = (val(S, 'profile')?.coachName || 'Coach').trim(); const subs = Object.keys(S.state).filter((k) => k.startsWith('push:') && S.state[k].v).map((k) => [k, S.state[k].v])
+  const pushed = quiet || !subs.length ? false : (await webpush(subs, { title: `${coach} ${r === 'like' ? '👍 liked' : '👎 disliked'} your message`, body: String(m.text || 'Photo').slice(0, 140), url: '#/talk', icon: 'icons/n-today.png', tag: `react-${m.id}` })).some((x) => x.ok)
+  return { at, pushed }
+}
 const chatMsgs = (S) => Object.keys(S.state).filter((k) => k.startsWith('cmsg:') && S.state[k].v).map((k) => S.state[k].v).sort((a, b) => a.at.localeCompare(b.at))
 const chatAnswered = (S) => val(S, 'coach:chat')?.answered || ''
 const chatPending = (S) => chatMsgs(S).filter((m) => m.from === 'me' && m.at > chatAnswered(S))
@@ -270,7 +277,7 @@ const sessionBrief = (x) => ({ id: x.id, date: x.date, place: x.place, workout: 
   exercises: x.exercises.map((e) => ({ id: e.id, name: e.name, done: !!e.done, sets: e.sets.filter((z) => z.done).map((z) => T.fmtSet(e.kind, z)) })) })
 
 // ---------------- notifications: engagement + habits ----------------
-const QUIET = (k) => /^(push:|nlog:|nack:|loc:|coach:|chat:read$|train:active$|patterns$)/.test(k)
+const QUIET = (k) => /^(push:|nlog:|nack:|loc:|coach:|chat:read$|notif:read$|train:active$|patterns$)/.test(k)
 const nid = () => 'n' + uid()
 const withN = (url, n) => `${url}${url.includes('?') ? '&' : '?'}n=${n}`
 const minOf = (iso) => L.minOfDay(iso)
@@ -427,15 +434,22 @@ switch (cmd) {
     const p = val(S, 'profile') || {}; const pend = chatPending(S); const all = chatMsgs(S)
     out({ coach: p.coachName || 'Coach', user: (p.name || '').split(' ')[0] || null, lang: langOf(pend.map((m) => m.text).join(' ') || all.filter((m) => m.from === 'me').slice(-3).map((m) => m.text).join(' ')),
       unanswered: pend.map((m) => ({ id: m.id, at: m.at, text: m.text || null, image: m.image || null })),
-      recent: all.slice(-14).map((m) => ({ from: m.from, at: m.at, text: m.text || null, image: m.image || null, mood: m.mood || undefined })),
+      recent: all.slice(-14).map((m) => ({ id: m.id, from: m.from, at: m.at, text: m.text || null, image: m.image || null, mood: m.mood || undefined, reaction: val(S, `creact:${m.id}`)?.r })),
       moods: ['happy', 'proud', 'thinking', 'lazy', 'fedup', 'mad', 'sad'], answered: chatAnswered(S) || null,
-      howTo: 'chat-reply "<text in the user\'s language: ar = Egyptian Arabic, franco = Arabic in Latin letters with 3/7/2, en = English>" [--mood m]. Images: export-blob <image> /tmp/x.jpg' }); break }
+      howTo: 'react <id|last> like|dislike to drop a 👍/👎 on a user message (or chat-reply … --react like). chat-reply "<text in the user\'s language: ar = Egyptian Arabic, franco = Arabic in Latin letters with 3/7/2, en = English>" [--mood m]. Images: export-blob <image> /tmp/x.jpg' }); break }
   case 'chat-reply': { // coach message into the user's chat; marks everything up to now answered; pushes "<Coach>: text"
     const text = args[0]; if (!text) throw new Error('chat-reply "<text>" [--mood happy|proud|thinking|lazy|fedup|mad|sad] [--quiet]')
     const mood = flag('mood', 'happy'); const quiet = bool('quiet'); const at = new Date().toISOString(); const id = Date.now().toString(36).padStart(9, '0') + '-c' + uid().slice(0, 4)
+    const react = flag('react'); let reacted = null
+    if (react) { if (!['like', 'dislike'].includes(react)) throw new Error('--react like|dislike'); const pend = chatPending(S); const m = pend[pend.length - 1] || chatMsgs(S).filter((x) => x.from === 'me').pop(); if (m) { await reactTo(S, m, react, true); reacted = { msg: m.id, r: react } } }
     await put(`cmsg:${id}`, { id, from: 'coach', text, at, kind: 'text', mood }); await put('coach:chat', { answered: at })
     const coach = (val(S, 'profile')?.coachName || 'Coach').trim(); const subs = Object.keys(S.state).filter((k) => k.startsWith('push:') && S.state[k].v).map((k) => [k, S.state[k].v])
-    out({ id, at, pushed: quiet || !subs.length ? false : (await webpush(subs, { title: coach, body: text.slice(0, 160), url: '#/talk', icon: 'icons/n-today.png', tag: 'coach-chat' })).some((x) => x.ok) }); break }
+    out({ id, at, ...(reacted ? { reacted } : {}), pushed: quiet || !subs.length ? false : (await webpush(subs, { title: coach, body: (reacted ? (reacted.r === 'like' ? '👍 ' : '👎 ') : '') + text.slice(0, 160), url: '#/talk', icon: 'icons/n-today.png', tag: 'coach-chat' })).some((x) => x.ok) }); break }
+  case 'react': { // react <msgId|last> like|dislike [--quiet]: a 👍/👎 badge on the user's message in Talk to coach, plus a push
+    const quiet = bool('quiet'); const r = args[1]; if (!['like', 'dislike'].includes(r)) throw new Error('react <msgId|last> like|dislike [--quiet]')
+    const mine = chatMsgs(S).filter((m) => m.from === 'me'); const m = args[0] === 'last' ? mine[mine.length - 1] : mine.find((x) => x.id === args[0] || x.id.endsWith(args[0]))
+    if (!m) throw new Error('no such user message (use an id from `chat`)')
+    out({ msg: m.id, r, ...(await reactTo(S, m, r, quiet)) }); break }
   case 'chat-media': { const r = await chatMediaOf(S); out({ count: r.items.length, items: r.items, then: 'export-chat-media <ref> <file> → upload to target folder → mark-chat-media <ref> <fileId> <link>' }); break }
   case 'export-chat-media': { const r = findRef(await chatMediaOf(S), args[0]); const b = await getSpaceBytes(r.sc.sk, r.media.chunks); fs.writeFileSync(args[1], b); out({ file: args[1], bytes: b.length, kind: r.media.kind, mime: r.media.mime }); break }
   case 'mark-chat-media': { const r = findRef(await chatMediaOf(S), args[0]); out({ id: await putSpace(r.sc.sk, r.mark, { fileId: args[1], link: args[2], at: new Date().toISOString() }) }); break }
@@ -682,6 +696,6 @@ switch (cmd) {
     break
   }
   default:
-    console.log(`Usage: node coach.mjs <cmd> [--sid FIT-…]\n  keys | dump | get <key> | put <key> <json|@file> | del <key>\n  pending | export-blob <id> <out.jpg> [--thumb] | import-image <file> --kind body|food|scan --date YYYY-MM-DD [--pose front] [--drive-id ID --drive-link URL]\n  mark-drive <blobId> <driveFileId> <link> | meal-update <date> <mealId> <json>\n  note <title> <body> [--kind tip|plan|win|warn] | plan <date> <json|@file> | profile-patch <json>\n  summary [--date] | push <title> <body> [--url #/x] | remind [--dry] | compact [--dry] | gc-blobs [--dry] | purge --yes | new-id\n  unverified [--days 21] | verify <mealId|gymId|snap:DATE> [json] | location-log [days] | patterns [--save] | streaks\n  drive-folders | drive-set <json> | pending-deletions [--purge] | deletion-done <recordId>\n  together | exercises [--q text] [--cat legs|mine] [--custom] [--full] | exercise-add <json> | exercise-del <c-id> | templates\n  pantry [--date] | pantry-use --recipe <id> | pantry-use '[[seedOrItemId, amount]]' | pantry-set <json> | pantry-del <itemId>\n  sessions [days] [--full] | session <id> | remove-photo <mealId|gymId|session:id|snap:DATE> [blobId] [--reason R] [--reject]\n  tip "<text>" [--title T] [--url #/x] [--now] | engagement [days] | habits [--save] | adapt [days] (alias habits-explain) | adapt-set <kind> <HH:MM|off> [--reason R] [--days N] | adapt-set clear\n  chat | chat-reply "<text>" [--mood m] [--quiet] | note … [--mood m] [--quiet] | chat-media | export-chat-media <ref> <file> | mark-chat-media <ref> <fileId> <link> | users-scan
+    console.log(`Usage: node coach.mjs <cmd> [--sid FIT-…]\n  keys | dump | get <key> | put <key> <json|@file> | del <key>\n  pending | export-blob <id> <out.jpg> [--thumb] | import-image <file> --kind body|food|scan --date YYYY-MM-DD [--pose front] [--drive-id ID --drive-link URL]\n  mark-drive <blobId> <driveFileId> <link> | meal-update <date> <mealId> <json>\n  note <title> <body> [--kind tip|plan|win|warn] | plan <date> <json|@file> | profile-patch <json>\n  summary [--date] | push <title> <body> [--url #/x] | remind [--dry] | compact [--dry] | gc-blobs [--dry] | purge --yes | new-id\n  unverified [--days 21] | verify <mealId|gymId|snap:DATE> [json] | location-log [days] | patterns [--save] | streaks\n  drive-folders | drive-set <json> | pending-deletions [--purge] | deletion-done <recordId>\n  together | exercises [--q text] [--cat legs|mine] [--custom] [--full] | exercise-add <json> | exercise-del <c-id> | templates\n  pantry [--date] | pantry-use --recipe <id> | pantry-use '[[seedOrItemId, amount]]' | pantry-set <json> | pantry-del <itemId>\n  sessions [days] [--full] | session <id> | remove-photo <mealId|gymId|session:id|snap:DATE> [blobId] [--reason R] [--reject]\n  tip "<text>" [--title T] [--url #/x] [--now] | engagement [days] | habits [--save] | adapt [days] (alias habits-explain) | adapt-set <kind> <HH:MM|off> [--reason R] [--days N] | adapt-set clear\n  chat | chat-reply "<text>" [--mood m] [--react like|dislike] [--quiet] | react <msgId|last> like|dislike [--quiet] | note … [--mood m] [--quiet] | chat-media | export-chat-media <ref> <file> | mark-chat-media <ref> <fileId> <link> | users-scan
   tick [--peek] [--sids A,B] | tick --mark <user…>   (any command: --user <8-char id from tick> instead of --sid)`)
 }

@@ -69,12 +69,14 @@ export const timeOf = (at: string) => new Date(at).toLocaleTimeString('en-GB', {
 /** Detects right-to-left text (Arabic) so bubbles align and wrap correctly. */
 export const isRtl = (t?: string) => !!t && /[\u0600-\u06FF]/.test(t)
 
-export function Bubble({ mine, children, at, tail, status, wide }: { mine: boolean; children: ReactNode; at?: string; tail?: boolean; status?: string; wide?: boolean }) {
+export function Bubble({ mine, children, at, tail, status, wide, reaction }: { mine: boolean; children: ReactNode; at?: string; tail?: boolean; status?: string; wide?: boolean; reaction?: 'like' | 'dislike' | null }) {
   return (
-    <div className={cn('flex', mine ? 'justify-end' : 'justify-start', tail ? 'mt-2' : 'mt-0.5')}>
+    <div className={cn('flex', mine ? 'justify-end' : 'justify-start', tail ? 'mt-2' : 'mt-0.5', reaction && 'mb-3')}>
       <div data-bubble={mine ? 'mine' : 'theirs'} className={cn('relative max-w-[80%] rounded-[22px] px-3.5 py-2 text-[15px] leading-snug shadow-sm', wide && 'max-w-[86%] p-1', mine ? 'rounded-br-md bg-gradient-to-br from-[var(--move)] to-[var(--move-2)] text-white' : 'rounded-bl-md bg-card text-foreground ring-1 ring-border')}>
         {children}
         {at && <div className={cn('mt-0.5 text-right text-[10px]', wide && 'px-2 pb-1', mine ? 'text-white/75' : 'text-muted-foreground')}>{timeOf(at)}{status ? ` · ${status}` : ''}</div>}
+        {reaction && <motion.span initial={{ scale: 0, rotate: -30 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 500, damping: 18 }} data-reaction={reaction} title={reaction === 'like' ? 'Your coach liked this' : 'Your coach disliked this'}
+          className={cn('absolute -bottom-3 grid h-7 w-7 place-items-center rounded-full bg-card text-[15px] shadow-md ring-2 ring-background', mine ? '-left-2' : '-right-2')}>{reaction === 'like' ? '👍' : '👎'}</motion.span>}
       </div>
     </div>
   )

@@ -26,6 +26,11 @@ import Calendar from '@/screens/Calendar'
 import Chat from '@/screens/Chat'
 import Talk from '@/screens/Talk'
 import Memories from '@/screens/Memories'
+import Notifications from '@/screens/Notifications'
+import { CoachNameSheet } from '@/components/coach-name'
+import { Mascot } from '@/components/mascot'
+import { bindTapHaptics, feedback } from '@/lib/feedback'
+import { coachThread, coachReactions, coachMood, useCoachUnread } from '@/lib/coachchat'
 import { PersonSheet } from '@/components/person-sheet'
 import { PeerLive } from '@/components/peer-live'
 import { sayHello } from '@/lib/account'
@@ -44,7 +49,7 @@ const NAV = [
   { path: 'progress', label: 'Progress', Icon: IcProgress, color: 'var(--violet)' },
   { path: 'more', label: 'More', Icon: IcMore, color: 'var(--gold)' },
 ]
-const MORE_PATHS = ['more', 'budget', 'pantry', 'coach', 'settings', 'together', 'calendar', 'talk']
+const MORE_PATHS = ['more', 'budget', 'pantry', 'settings', 'together', 'calendar', 'talk', 'notifications']
 /** Full-screen pages without the bottom nav (chat-style). */
 const FULL: Record<string, React.ComponentType> = { dm: Chat, talk: Talk, memories: Memories }
 
@@ -59,7 +64,7 @@ export default function App() {
   const route = useRoute()
   useStoreVersion()
   const profile = useProfile()
-  useEffect(() => { bindToast(setToast); bindSheets(setSheet) }, [])
+  useEffect(() => { bindToast(setToast); bindSheets(setSheet); bindTapHaptics() }, [])
   // leaving a screen closes the person drawer (it is not tied to a route)
   useEffect(() => { const f = () => setSheet((s) => (s?.kind === 'person' ? null : s)); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
   useEffect(() => applyTheme(theme), [theme])
@@ -116,6 +121,8 @@ export default function App() {
     }
   }, [route.path, route.q.toString()])
   useEffect(() => { if (sid && ready) void ensurePush() }, [sid, ready])
+  // the old Coach notes page lives inside the chat now
+  useEffect(() => { if (route.path === 'coach') { history.replaceState(null, '', location.pathname + '#/talk'); window.dispatchEvent(new HashChangeEvent('hashchange')) } }, [route.path])
   // import a shared workout once the account exists and has finished onboarding
   useEffect(() => {
     if (!pendingW || !sid || !ready || !synced || !profile?.onboarded) return
@@ -135,10 +142,10 @@ export default function App() {
   if (training?.id) return (<><Training key={training.id} /><Toast msg={toastMsg} /></>)
   if (route.path === 'training') { go('train'); return <Splash /> }
   const active = MORE_PATHS.includes(route.path) ? 'more' : ({ gym: 'train', streaks: 'today', snaps: 'progress' } as Record<string, string>)[route.path] ?? route.path
-  const Screen = ({ today: Today, food: Food, train: Train, progress: Progress, snaps: SnapReview, streaks: Streaks, together: Together, calendar: Calendar } as Record<string, unknown>)[route.path] as React.ComponentType<any> ?? More
+  const Screen = ({ today: Today, food: Food, train: Train, progress: Progress, snaps: SnapReview, streaks: Streaks, together: Together, calendar: Calendar, notifications: Notifications } as Record<string, unknown>)[route.path] as React.ComponentType<any> ?? More
   const st = store.status
   const Full = FULL[route.path]
-  if (Full) return (<><Full /><PeerLive /><PersonSheet code={sheet?.kind === 'person' ? sheet.code : null} onClose={() => setSheet(null)} /><BodyPhotoSheet open={sheet?.kind === 'photo'} onClose={() => setSheet(null)} /><Toast msg={toastMsg} /></>)
+  if (Full) return (<><Full /><PeerLive /><PersonSheet code={sheet?.kind === 'person' ? sheet.code : null} onClose={() => setSheet(null)} /><BodyPhotoSheet open={sheet?.kind === 'photo'} onClose={() => setSheet(null)} /><CoachNameSheet open={sheet?.kind === 'coachName'} onClose={() => setSheet(null)} /><FeedbackWatcher /><Toast msg={toastMsg} /></>)
 
   return (
     <div className="min-h-dvh md:flex">
@@ -166,17 +173,21 @@ export default function App() {
         </AnimatePresence>
       </main>
 
-      {/* mobile bottom nav */}
+      {/* mobile bottom nav: a compact bar on the left, the coach (current mood, no label) as its own button on the right */}
       <nav className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(10px,env(safe-area-inset-bottom))] md:hidden">
-        <div className="glass mx-auto flex max-w-md items-stretch justify-between rounded-[26px] px-1.5 py-1.5 shadow-[0_10px_40px_rgba(0,0,0,0.35)] ring-1 ring-border">
+        <div className="mx-auto flex max-w-md items-center gap-2.5">
+        <div className="glass flex min-w-0 flex-1 items-stretch justify-between rounded-[26px] px-1 py-1.5 shadow-[0_10px_40px_rgba(0,0,0,0.35)] ring-1 ring-border" data-nav>
           {NAV.map(({ path, label, Icon, color }) => { const on = active === path; return (
             <button key={path} onClick={() => go(path)} className="relative flex flex-1 flex-col items-center gap-0.5 rounded-[20px] py-1.5">
               {on && <motion.span layoutId="navpill" className="absolute inset-0 rounded-[20px] bg-foreground/[0.07]" transition={{ type: 'spring', stiffness: 500, damping: 40 }} />}
               <span className="relative transition-transform" style={{ color: on ? color : 'var(--muted-foreground)', transform: on ? 'translateY(-1px) scale(1.08)' : undefined }}><Icon size={24} active={on} /></span>
-              <span className={cn('relative text-[10.5px] font-semibold', on ? 'text-foreground' : 'text-muted-foreground')}>{label}</span>
+              <span className={cn('relative text-[10px] font-semibold', on ? 'text-foreground' : 'text-muted-foreground')}>{label}</span>
             </button>) })}
         </div>
+        <CoachFab />
+        </div>
       </nav>
+      <FeedbackWatcher />
 
       <FoodSheet open={sheet?.kind === 'food'} onClose={() => setSheet(null)} date={sheet?.kind === 'food' ? sheet.date : undefined} edit={sheet?.kind === 'food' ? sheet.edit : undefined} />
       <BodyPhotoSheet open={sheet?.kind === 'photo'} onClose={() => setSheet(null)} date={sheet?.kind === 'photo' ? sheet.date : undefined} />
@@ -184,12 +195,33 @@ export default function App() {
       <WorkoutSheet open={sheet?.kind === 'workout'} onClose={() => setSheet(null)} session={sheet?.kind === 'workout' ? sheet.session : null} date={sheet?.kind === 'workout' ? sheet.date : undefined} />
       <StartTrainingSheet open={sheet?.kind === 'train'} today={sheet?.kind === 'train' && !!sheet.today} onClose={() => setSheet(null)} />
       <PersonSheet code={sheet?.kind === 'person' ? sheet.code : null} onClose={() => setSheet(null)} />
+      <CoachNameSheet open={sheet?.kind === 'coachName'} onClose={() => setSheet(null)} />
       <PeerLive />
       <Toast msg={toastMsg} />
     </div>
   )
 }
 
+/** Floating coach button beside the nav: the coach's current mood, nothing else. A small dot when he wrote. */
+function CoachFab() {
+  const unread = useCoachUnread(); const mood = coachMood()
+  return (
+    <motion.button whileTap={{ scale: 0.9 }} onClick={() => go('talk')} aria-label="Talk to your coach" data-coach-fab={mood}
+      className="glass relative grid h-[62px] w-[62px] shrink-0 place-items-center rounded-full shadow-[0_10px_40px_rgba(0,0,0,0.35)] ring-1 ring-border">
+      <motion.span key={mood} initial={{ scale: 0.6, rotate: -12 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 16 }} className="grid place-items-center"><Mascot mood={mood} size={52} className="mt-1" /></motion.span>
+      {unread > 0 && <span className="absolute right-1 top-1 h-3.5 w-3.5 rounded-full bg-[var(--move)] ring-2 ring-background" data-coach-dot />}
+    </motion.button>
+  )
+}
+/** Sound + haptic when the coach writes or reacts while the app is open. */
+function FeedbackWatcher() {
+  useStoreVersion()
+  const lastMsg = coachThread().filter((m) => m.from === 'coach').pop()?.at ?? ''; const lastReact = coachReactions().map((r) => r.at + r.r).sort().pop() ?? ''
+  const [seen] = useState(() => ({ msg: lastMsg, react: lastReact, t0: Date.now() })); const warm = () => Date.now() - seen.t0 > 8000 // ignore the first sync after opening
+  useEffect(() => { if (lastMsg > seen.msg) { seen.msg = lastMsg; if (warm()) feedback('receive') } }, [lastMsg])
+  useEffect(() => { if (lastReact > seen.react) { seen.react = lastReact; if (warm()) feedback(lastReact.endsWith('dislike') ? 'dislike' : 'like') } }, [lastReact])
+  return null
+}
 function SyncDot({ compact }: { compact?: boolean }) {
   useStoreVersion()
   const s = store.status

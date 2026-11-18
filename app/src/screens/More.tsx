@@ -1,3 +1,5 @@
+import { getPref, setPref } from '@/lib/feedback'
+import { Toggle } from '@/components/together'
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Bell, Sun, ChevronRight, Copy, Download, ExternalLink, LogOut, Moon, Plus, RotateCcw, Share, Trash2, X } from 'lucide-react'
 import PantryScreen from '@/screens/Pantry'
@@ -20,15 +22,14 @@ type Props = { path: string; onRerunSetup?: () => void; onSignOut?: () => void }
 export default function More(props: Props) {
   if (props.path === 'budget') return <Budget />
   if (props.path === 'pantry') return <PantryScreen />
-  if (props.path === 'coach') return <Coach />
   if (props.path === 'settings') return <Settings {...props} />
   const tiles: [string, FxName, string, string][] = [
     ['calendar', 'calendar', 'Detailed calendar', 'Each day: where you were, food, snaps, training'],
     ['budget', 'budget', 'Budget', 'Food spending vs your monthly plan'],
     ['pantry', 'pantry', 'Pantry & fridge', 'What’s at home, counts, and what mum is cooking'],
     ['together', 'link', 'Couples & family', 'Compete with your partner or family, privately'],
-    ['talk', 'app', 'Talk to your coach', 'Chat in English, Arabic or Franco; replies on the next check'],
-    ['coach', 'app', 'Coach notes', 'Plans, tips and wins from your coach'],
+    ['talk', 'app', 'Talk to your coach', 'Chat, notes and reactions in one place, in English, Arabic or Franco'],
+    ['notifications', 'bell', 'Notifications', 'Coach messages, kisses, nudges and memories'],
     ['settings', 'today', 'Profile & settings', 'Targets, reminders, Sync ID, devices'],
   ]
   return (
@@ -115,22 +116,6 @@ function Budget() {
 }
 
 // ---------------- Pantry ----------------
-// ---------------- Coach ----------------
-function Coach() {
-  const notes = useKey<CoachNote[]>(K.notes) ?? []
-  const p = useProfile()
-  const cn2 = p?.coachName
-  return (
-    <div>
-      <Back title={cn2 ? coachLabel(cn2) : 'Coach notes'} fx="app" />
-      {!cn2 && <button onClick={() => go('together')} className="mt-2 text-[12.5px] font-semibold text-[var(--gold)]">Give your coach a name →</button>}
-      {notes.length ? <div className="mt-4 space-y-2">{notes.slice().reverse().map((n) => (
-        <Card key={n.id}><div className="flex items-center gap-2"><Chip tone={n.kind === 'win' ? 'fuel' : n.kind === 'warn' ? 'gold' : n.kind === 'plan' ? 'train' : 'violet'}>{n.kind ?? 'tip'}</Chip><span className="text-[12px] text-muted-foreground">{cn2 ? `${cn2} · ` : ''}{fmtDate(n.date, { weekday: 'short', day: 'numeric', month: 'short' })}</span></div><div className="mt-1.5 font-semibold">{n.title}</div><div className="mt-1 whitespace-pre-line text-[14px] text-muted-foreground">{n.body}</div></Card>
-      ))}</div> : <Card className="mt-4"><div className="flex flex-col items-center py-4 text-center"><Char name="wave" size={130} /><div className="mt-3 font-semibold">Your coach will post here</div><div className="mt-1 max-w-xs text-[13px] text-muted-foreground">Daily plans, nutrition analysis and weekly check-ins land here.</div></div></Card>}
-    </div>
-  )
-}
-
 // ---------------- Settings ----------------
 function Settings({ onRerunSetup, onSignOut }: Props) {
   useStoreVersion()
@@ -187,6 +172,9 @@ function Settings({ onRerunSetup, onSignOut }: Props) {
       </Card>
 
       {p.drive?.root && <><SectionTitle>Google Drive archive</SectionTitle><Card onClick={() => window.open((p.drive!.user ?? p.drive!.root).link, '_blank')} className="flex items-center gap-3"><Fx name="photo" size={40} /><div className="flex-1"><div className="font-semibold">Your folder: {store.syncId}</div><div className="text-[12.5px] text-muted-foreground">Snaps, food, scans, gym check-ins and profile photos are copied here by your coach every hour</div></div><ExternalLink size={16} className="text-muted-foreground" /></Card></>}
+
+      <SectionTitle sub="On this device">Sounds & haptics</SectionTitle>
+      <Card className="py-1.5"><FeedbackToggles /></Card>
 
       <SectionTitle>Appearance</SectionTitle>
       <Card><Segmented value={theme} onChange={(v) => { setTheme(v); applyTheme(v); location.reload() }} options={[{ value: 'dark', label: 'Dark', icon: <Moon size={14} /> }, { value: 'light', label: 'Light', icon: <Sun size={14} /> }]} /></Card>
@@ -256,4 +244,12 @@ function AccountActions() {
       </Card>
     </div>
   )
+}
+
+function FeedbackToggles() {
+  const [snd, setSnd] = useState(getPref('sound')); const [hap, setHap] = useState(getPref('haptics'))
+  return (<div data-feedback-settings>
+    <div data-pref="sound"><Toggle on={snd} onChange={(v) => { setPref('sound', v); setSnd(v) }} label="Sound effects" fx="bell" hint="Small sounds for sends, kisses, coach replies and wins" /></div>
+    <div data-pref="haptics"><Toggle on={hap} onChange={(v) => { setPref('haptics', v); setHap(v) }} label="Haptics" fx="today" hint={'vibrate' in navigator ? 'Light taps and buzzes on Android' : 'Not supported in this browser (iPhone Safari has no vibration)'} /></div>
+  </div>)
 }

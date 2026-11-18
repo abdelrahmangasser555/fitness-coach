@@ -226,6 +226,7 @@ Delivery timing (be honest about it): the app checks shared spaces every ~30 s w
    - snap: `verify snap:<date>`.
    - optional `tip --user <u> "<text>"` when there's something genuinely useful; `together --user <u>` for partner/family context; write in the user's `coachName` voice.
    - `chat` > 0: `chat --user <u>` → answer with `chat-reply --user <u> "<text>" --mood <m>` in the user's language (`lang`), in their coach's name/voice.
+     When a message states a choice ("I'm not going to the gym today", "I ate koshari"), drop a reaction too: `--react like|dislike` on the reply, or `react --user <u> <msgId|last> like|dislike`.
    - `media` > 0: `chat-media --user <u>` → `export-chat-media` → upload to `target` → `mark-chat-media`.
    - `newUsers` in the tick output, or `pending`/`chat-media` giving `folderId: null`: `drive-folders --user <u>`, create the folders, `drive-set`.
 3. `tick --mark <u>` for each user handled.
@@ -506,3 +507,14 @@ Shipped:
 Not verified on a real phone: push delivery for kiss/nudge/messages, keyboard behaviour on iOS Safari, video re-encode on iOS (MediaRecorder + canvas), voice notes in iOS Safari (MP4/AAC). The coach cannot listen to voice notes or watch videos, so coach chat is text + photos only.
 
 New files: `app/src/lib/{peers,coachchat,media,today-workout}.ts`, `app/src/components/{chat,person-sheet,peer-avatar,peer-live,mascot}.tsx`, `app/src/screens/{Chat,Talk,Memories}.tsx`, mascot art in `app/src/assets/coach/` (sources + `cut.py` in `design-assets/coach/`), tests `scripts/verify_round3.py` (throwaway couple Omar + Mariam).
+
+## Round 4 status (18 Nov 2026)
+
+* **Person drawer redesign** (`components/person-sheet.tsx`): flat solid surfaces, no gradients (checked in tests): avatar with live ring, location/training chips, Chat / Kiss / Nudge, three streak tiles (gym, snap, food weeks; best; done-today tick), this week's points as a segmented bar, a 5-week Monday-first training calendar from the shared `gym.cal`, and the last 4 messages.
+* **Haptics + sounds** (`lib/feedback.ts`): `navigator.vibrate` patterns (tap on every button, send, receive, kiss, nudge, success, like/dislike, error) and synthesised sounds with **ZzFX** (MIT, ~1 KB gzip, lazy-loaded, no audio files). Settings → Sounds & haptics has separate toggles (`localStorage fc.sound / fc.haptics`, per device). iPhone Safari has no vibration API, so haptics silently do nothing there.
+* **Coach notes live in the chat**: the Coach notes page is gone (`#/coach` → `#/talk`); notes appear as "Note" bubbles and in a Notes sheet grouped by day (chat menu).
+* **Coach name drawer** (`components/coach-name.tsx`): money-app style: big centred name with a blinking caret, hidden input; opened from the chat header pill, the chat menu and Edit profile; the same display is used in onboarding.
+* **Coach reactions**: `react` / `chat-reply --react` → 👍/👎 badge on the user's bubble, push, Notifications entry.
+* **Nav**: compact bar on the left plus a separate round coach button on the right showing only the current mood mascot (small dot when unread); opens the chat. Bottom nav hidden on chat pages as before.
+* **Own avatar** opens Settings. The badge on it = unread notifications (mascot shown inside when the coach wrote); tapping the badge opens **Notifications** (`#/notifications`, `lib/notifs.ts`, `screens/Notifications.tsx`): coach messages/notes/reactions, partner & family messages, photos, voice notes, kisses, nudges, memories, with tabs, unread dots, mark-all-read.
+* Tests: `scripts/verify_round4.py` (throwaway couple Omar + Mariam).

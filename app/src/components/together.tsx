@@ -40,7 +40,7 @@ export function CoupleBoard({ me, partner, myAvatar }: { me: Share; partner: Sha
       <div className={cn('flex min-w-0 flex-1 flex-col items-center text-center', isMe ? 'pr-1' : 'pl-1')}>
         <div className="relative">
           <AnimatePresence>{crown && <motion.div initial={{ y: -10, opacity: 0, rotate: -20 }} animate={{ y: 0, opacity: 1, rotate: isMe ? -14 : 14 }} exit={{ opacity: 0 }} className="absolute -top-6 left-1/2 z-10 -translate-x-1/2"><Fx name="crown" size={38} /></motion.div>}</AnimatePresence>
-          {isMe ? <button onClick={() => go('talk')} className="relative block" aria-label="Talk to coach"><ShareAvatar s={s} local={{ id: myAvatar, sex: s.sex }} size={74} ring="var(--move)" /><CoachBadge /></button>
+          {isMe ? <button onClick={() => go('settings')} className="relative block" aria-label="Profile and settings" data-me-avatar><ShareAvatar s={s} local={{ id: myAvatar, sex: s.sex }} size={74} ring="var(--move)" /><CoachBadge /></button>
             : <button onClick={() => openSheet({ kind: 'person', code: s.code })} data-open-person={s.name} className="block" aria-label={`Open ${s.name}`}><PeerAvatar s={s} size={74} ring="var(--violet)" /></button>}
           {s.location?.now && <span className="absolute -bottom-1 -right-1 rounded-full bg-card p-0.5 ring-1 ring-border"><Fx name={LOC[s.location.now][0]} size={22} /></span>}
         </div>
@@ -204,7 +204,7 @@ export function FamilyWheel({ name, members, me, selected, onSelect, myAvatar }:
       <div className="flex items-center justify-between px-4"><div className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-muted-foreground"><Fx name="today" size={18} />{name}</div><button onClick={() => go('together')} className="text-[12px] font-semibold text-[var(--gold)]">Manage</button></div>
       <div ref={ref} onScroll={onScroll} className="no-scrollbar flex snap-x snap-mandatory items-end gap-2 overflow-x-auto px-[calc(50%-44px)] pb-2 pt-3">
         {members.map((m) => { const on = m.code === sel; const isMe = m.code === me; return (
-          <button key={m.code} data-code={m.code} onClick={() => { if (on && !isMe) openSheet({ kind: 'person', code: m.code }); else if (on && isMe) go('talk'); onSelect(m.code); scrollTo(m.code) }} className="flex w-[88px] shrink-0 snap-center flex-col items-center">
+          <button key={m.code} data-code={m.code} onClick={() => { if (on && !isMe) openSheet({ kind: 'person', code: m.code }); else if (on && isMe) go('settings'); onSelect(m.code); scrollTo(m.code) }} className="flex w-[88px] shrink-0 snap-center flex-col items-center">
             <motion.div animate={{ scale: on ? 1 : 0.72, opacity: on ? 1 : 0.6 }} transition={{ type: 'spring', stiffness: 300, damping: 24 }} className="relative">
               {isMe ? <><ShareAvatar s={m} local={{ id: myAvatar, sex: m.sex }} size={76} ring={on ? 'var(--gold)' : undefined} /><CoachBadge /></> : <PeerAvatar s={m} size={76} ring={on ? 'var(--gold)' : undefined} />}
               {m.streaks && <span className="num absolute -bottom-1 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-full bg-card px-1.5 text-[11px] font-bold ring-1 ring-border"><Fx name="flame" size={14} />{m.streaks.gym.days}</span>}

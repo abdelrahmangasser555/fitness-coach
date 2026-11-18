@@ -2,6 +2,8 @@ import { useState } from 'react'
 // Edit profile in place (Settings → Profile → Edit). Saves only what changed; no re-onboarding.
 // Body stats feed the auto targets immediately; the coach's 15-minute tick sees `profile` changed and re-plans.
 import { Check } from 'lucide-react'
+import { Mascot } from './mascot'
+import { CoachNameSheet } from './coach-name'
 import { Button, Input, Label, Segmented, Sheet } from '@/components/ui'
 import { toast, updateProfile } from '@/lib/app'
 import type { DayKind, GymTime, Profile } from '@/lib/model'
@@ -11,7 +13,7 @@ const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const BODY: (keyof Profile)[] = ['sex', 'age', 'heightCm', 'weightKg', 'gymDaysPerWeek']
 
 export function ProfileEditSheet({ open, onClose, p, onFullSetup }: { open: boolean; onClose: () => void; p: Profile; onFullSetup?: () => void }) {
-  const [f, setF] = useState<Profile>(p); const [was, setWas] = useState(false)
+  const [f, setF] = useState<Profile>(p); const [was, setWas] = useState(false); const [nameOpen, setNameOpen] = useState(false)
   if (open && !was) { setWas(true); setF(p) }
   if (!open && was) setWas(false)
   const up = (x: Partial<Profile>) => setF((v) => ({ ...v, ...x }))
@@ -41,7 +43,8 @@ export function ProfileEditSheet({ open, onClose, p, onFullSetup }: { open: bool
         </div>
         <div className="grid grid-cols-2 gap-2">
           <div><Label>Target weight (kg)</Label><Input inputMode="decimal" value={f.targetWeightKg ?? ''} onChange={(e) => up({ targetWeightKg: e.target.value === '' ? undefined : +e.target.value })} data-pf="target" /></div>
-          <div><Label>Coach name</Label><Input value={f.coachName ?? ''} onChange={(e) => up({ coachName: e.target.value.slice(0, 24) || undefined })} placeholder="e.g. Kemo" data-pf="coach" /></div>
+          <div><Label>Coach name</Label><button type="button" onClick={() => setNameOpen(true)} data-pf="coach" className="flex h-11 w-full items-center gap-2 rounded-xl bg-secondary px-3 text-left text-[15px] font-semibold"><Mascot size={26} className="drop-shadow-none" /><span className="truncate">{f.coachName ? f.coachName.replace(/^coach\s+/i, '') : <span className="font-normal text-muted-foreground">Name them</span>}</span></button>
+            <CoachNameSheet open={nameOpen} onClose={() => setNameOpen(false)} value={f.coachName ?? ''} onSave={(n) => up({ coachName: n })} /></div>
         </div>
         <Label>Goal</Label><textarea value={f.goal} onChange={(e) => up({ goal: e.target.value })} className="min-h-20 w-full rounded-2xl bg-secondary px-4 py-3 text-[15px] outline-none" />
         <Label hint="tap to cycle office → home → off">Your week</Label>

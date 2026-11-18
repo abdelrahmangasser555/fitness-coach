@@ -6,6 +6,12 @@ import { store } from './store'
 import { useStoreVersion, saveImage } from './hooks'
 import type { CoachNote } from './model'
 
+/** Coach reaction on one of my messages: `creact:<msgId>` = {r: like|dislike, at} written by coach.mjs `react`. */
+export interface CReact { msg: string; r: 'like' | 'dislike'; at: string; text?: string }
+export function coachReactions(): CReact[] {
+  return store.keysWithPrefix('creact:').map((k) => { const v = store.get<{ r: 'like' | 'dislike'; at: string } | null>(k); if (!v) return null; const id = k.slice(7); return { msg: id, r: v.r, at: v.at, text: store.get<CMsg>(`cmsg:${id}`)?.text } }).filter(Boolean) as CReact[]
+}
+export function useReaction(id: string) { useStoreVersion(); return store.get<{ r: 'like' | 'dislike'; at: string } | null>(`creact:${id}`) ?? null }
 export interface CMsg { id: string; from: 'me' | 'coach'; text?: string; at: string; kind?: 'text' | 'note' | 'media'; title?: string; image?: string; mood?: string }
 export const MOODS = ['happy', 'proud', 'thinking', 'lazy', 'fedup', 'mad', 'sad'] as const
 export type Mood = (typeof MOODS)[number]
@@ -26,9 +32,9 @@ export function coachUnread() {
 export function useCoachChat() { useStoreVersion(); return { msgs: coachThread(), unread: coachUnread() } }
 export function useCoachUnread() { useStoreVersion(); return coachUnread() }
 export async function markCoachRead() {
-  const last = coachThread().filter((m) => m.from === 'coach').pop(); if (!last) return
-  const cur = store.get<{ at: string }>('chat:read')?.at; if (cur && cur >= last.at) return
-  await store.put('chat:read', { at: last.at })
+  const lastAt = [...coachThread().filter((m) => m.from === 'coach').map((m) => m.at), ...coachReactions().map((r) => r.at)].sort().pop(); if (!lastAt) return
+  const cur = store.get<{ at: string }>('chat:read')?.at; if (cur && cur >= lastAt) return
+  await store.put('chat:read', { at: lastAt })
 }
 export async function sendToCoach(text: string, image?: Blob) {
   let img: string | undefined

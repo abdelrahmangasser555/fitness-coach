@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { feedback } from '@/lib/feedback'
 import { Camera, Check, ImagePlus, Loader2, Trash2 } from 'lucide-react'
 import { Button, Chip, Input, Label, Segmented, Sheet, Textarea } from './ui'
 import { Fx, type FxName } from './fx'
@@ -56,7 +57,7 @@ export function FoodSheet({ open, onClose, date = today(), edit, session, onSave
         status: changed ? 'pending' : edit!.status, verified: changed ? undefined : edit?.verified, rejected: changed ? undefined : edit?.rejected,
       }
       await updateDay(date, (d) => ({ ...d, meals: edit ? d.meals.map((m) => (m.id === e.id ? e : m)) : [...d.meals, e] }))
-      toast('Saved. Your coach will verify it shortly')
+      feedback('success'); toast('Saved. Your coach will verify it shortly')
       onSaved?.(e)
       onClose()
     } catch (err) { toast((err as Error).message) } finally { setBusy(false); setProg(0) }
@@ -107,7 +108,7 @@ export function BodyPhotoSheet({ open, onClose, date = today() }: { open: boolea
       let id: string | undefined
       if (file) id = (await saveImage(file, 'body', { date, pose }, setProg)).id
       await store.update<BodyDay>(K.body(date), (b) => ({ date, photos: [...(b?.photos || []), ...(id ? [id] : [])], weightKg: weight ? +weight : b?.weightKg, waistCm: waist ? +waist : b?.waistCm, note: b?.note, verified: undefined, rejected: undefined }))
-      toast('Snap saved. Pending coach review'); onClose()
+      feedback('success'); toast('Snap saved. Pending coach review'); onClose()
     } catch (e) { toast((e as Error).message) } finally { setBusy(false); setProg(0) }
   }
   return (

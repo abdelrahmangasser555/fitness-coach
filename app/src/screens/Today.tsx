@@ -76,7 +76,7 @@ export default function Today() {
         <HeadToHead me={meShare} partner={partner} />
       </>) : (<>
       <div className="flex items-center gap-3 pt-1">
-          <MeAvatar id={p.avatar} sex={p.sex} size={52} ring="var(--gold)" onClick={() => go(coachUnread ? 'talk' : 'settings')} />
+          <MeAvatar id={p.avatar} sex={p.sex} size={52} ring="var(--gold)"  />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2"><span className="truncate text-[12.5px] font-medium uppercase tracking-wide text-muted-foreground">{fmtDate(date, { weekday: 'short', day: 'numeric', month: 'short' })}</span><CoachTimer /></div>
             <h1 className="truncate text-[27px] font-bold leading-tight tracking-tight">{greet}{p.name ? `, ${p.name.split(' ')[0]}` : ''}</h1>
@@ -148,7 +148,7 @@ export default function Today() {
       </div>
 
       {note && (
-        <Card className="mt-3" onClick={() => go('coach')}>
+        <Card className="mt-3" onClick={() => go('talk')}>
           <div className="flex items-start gap-3">
             <Fx name="app" size={40} />
             <div className="min-w-0 flex-1"><div className="flex items-center gap-2"><span className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">{coachLabel(p.coachName)}</span><span className="text-[11px] text-muted-foreground">{fmtDate(note.date)}</span></div><div className="mt-0.5 font-semibold">{note.title}</div><div className="mt-0.5 line-clamp-3 text-[13.5px] text-muted-foreground">{note.body}</div></div>

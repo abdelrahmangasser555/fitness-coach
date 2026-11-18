@@ -1,4 +1,5 @@
 import { Mascot } from '@/components/mascot'
+import { NameDisplay } from '@/components/coach-name'
 import { coachLabel } from '@/lib/utils'
 import { useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -160,7 +161,7 @@ export default function Onboarding({ sid, onSid, onDone }: Props) {
             {S.key === 'coach' && (<div className="flex flex-col items-center text-center" data-onb-coach>
               <Mascot mood="happy" size={170} bob />
               <Label>Your coach’s name</Label>
-              <Input value={p.coachName ?? ''} onChange={(e) => set({ coachName: e.target.value.slice(0, 24) })} placeholder="e.g. Kemo, Salma, Captain" className="text-center" data-coach-name />
+              <div data-coach-name className="w-full"><NameDisplay value={p.coachName ?? ''} onChange={(v) => set({ coachName: v })} placeholder="Coach" /></div>
               <div className="mt-3 flex flex-wrap justify-center gap-1.5">{['Kemo', 'Salma', 'Captain', 'Zizo', 'Nour'].map((n) => <button key={n} onClick={() => set({ coachName: n })} className={cn('rounded-full px-3 py-1.5 text-[13px] font-semibold ring-1', p.coachName === n ? 'bg-[var(--move)] text-white ring-transparent' : 'bg-secondary ring-border')}>{n}</button>)}</div>
               <p className="mt-3 max-w-[300px] text-[12.5px] text-muted-foreground">Talk to {coachLabel(p.coachName)} in English, Arabic or Franco. Replies come on the coach’s next check, usually within 15 minutes.</p>
             </div>)}

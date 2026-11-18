@@ -38,7 +38,8 @@ export default function Training() {
   useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(t) }, [])
   const [cur, setCur] = useState<number | null>(null)
   const savedRests = useKey<Record<string, number>>(K.rest) || {}
-  const [rest, setRest] = useState<{ until: number; total: number; note?: string } | null>(null)
+  // rest belongs to the exercise whose set was just ticked, even after the screen moves on to the next one
+  const [rest, setRest] = useState<{ until: number; total: number; note?: string; exId: string; exName: string; dflt: number } | null>(null)
   const [hold, setHold] = useState<{ e: number; k: number; until: number } | null>(null)
   const [video, setVideo] = useState<string | null>(null)
   const [food, setFood] = useState(false)
@@ -74,22 +75,22 @@ export default function Training() {
   const el = Math.floor((now - new Date(s.startedAt).getTime()) / 1000)
   const pct = stats!.setsTotal ? stats!.setsDone / stats!.setsTotal : 0
   function nudgeRest(delta: number) {
-    if (!rest || !e || !def) return
+    if (!rest) return
     const left = Math.max(0, Math.ceil((rest.until - Date.now()) / 1000))
     const next = adjustRest(left, delta)
     if (delta < 0 && next === left) { feedback('error'); return }
-    const base = savedRests[e.id] ?? (def.rest || 15)
+    const base = savedRests[rest.exId] ?? (rest.dflt || 15)
     const saved = adjustRest(base, delta)
-    void store.put(K.rest, { ...savedRests, [e.id]: saved })
-    setRest({ until: Date.now() + next * 1000, total: Math.max(rest.total, next), note: `Rest saved for ${e.name}: ${mmss(saved)}` })
+    void store.put(K.rest, { ...savedRests, [rest.exId]: saved })
+    setRest({ ...rest, until: Date.now() + next * 1000, total: Math.max(rest.total, next), note: `Rest saved for ${rest.exName}: ${mmss(saved)}` })
     feedback('toggle')
   }
   function resetRest() {
-    if (!e || !def) return
-    const map = { ...savedRests }; delete map[e.id]
+    if (!rest) return
+    const map = { ...savedRests }; delete map[rest.exId]
     void store.put(K.rest, map)
-    const d = def.rest > 0 ? def.rest : 15
-    setRest({ until: Date.now() + d * 1000, total: d, note: `Rest reset for ${e.name}` })
+    const d = rest.dflt > 0 ? rest.dflt : 15
+    setRest({ ...rest, until: Date.now() + d * 1000, total: d, note: `Rest reset for ${rest.exName}: ${mmss(d)} (default)` })
     feedback('toggle')
   }
 
@@ -104,7 +105,7 @@ export default function Training() {
       const d = exById(x.id, custom, x)!
       const secs = savedRests[x.id] ?? d.rest
       if (allDone) { toast(`${x.name} done ✓`); const next = s!.exercises.findIndex((y, j) => j !== i && !y.done); if (next >= 0) setTimeout(() => setCur(next), 450) }
-      if (secs) setRest({ until: Date.now() + secs * 1000, total: secs })
+      if (secs) setRest({ until: Date.now() + secs * 1000, total: secs, exId: x.id, exName: x.name, dflt: d.rest, note: savedRests[x.id] != null ? `Rest saved for ${x.name}: ${mmss(secs)}` : undefined })
     }
   }
   function toggleEx(i: number) { const x = s!.exercises[i]; const done = !x.done; patchEx(i, () => ({ ...x, done, sets: x.sets.map((y) => ({ ...y, done })) }), true); if (done) { toast(`${x.name} done ✓`); const next = s!.exercises.findIndex((y, j) => j !== i && !y.done); if (next >= 0) setTimeout(() => setCur(next), 350) } }
@@ -202,7 +203,7 @@ export default function Training() {
             <div className="flex justify-center"><motion.div animate={{ y: [0, -5, 0] }} transition={{ repeat: Infinity, duration: 3 }}><ExArt id={e.id} size={176} /></motion.div></div>
             <div className="mt-1 text-center">
               <div className="text-[25px] font-extrabold leading-tight tracking-tight">{e.name}</div>
-              <div className="mt-1 flex justify-center gap-1.5"><Chip tone="train">{def.kind === 'cardio' ? `${def.min} min` : `${e.sets.length} × ${def.kind === 'time' ? `${def.sec}s` : `${def.reps}`}`}</Chip>{def.kind === 'weighted' && <Chip tone="gold">weight + reps</Chip>}{def.rest > 0 && <Chip><Timer size={11} />rest {mmss(def.rest)}</Chip>}</div>
+              <div className="mt-1 flex justify-center gap-1.5"><Chip tone="train">{def.kind === 'cardio' ? `${def.min} min` : `${e.sets.length} × ${def.kind === 'time' ? `${def.sec}s` : `${def.reps}`}`}</Chip>{def.kind === 'weighted' && <Chip tone="gold">weight + reps</Chip>}{(savedRests[e.id] ?? def.rest) > 0 && <Chip tone={savedRests[e.id] != null ? 'train' : undefined}><Timer size={11} />rest {mmss(savedRests[e.id] ?? def.rest)}{savedRests[e.id] != null ? ' · yours' : ''}</Chip>}</div>
               <p className="mx-auto mt-2 max-w-sm text-[13px] leading-snug text-muted-foreground">{def.cue}</p>
             </div>
             <div className="mt-4 space-y-2">
@@ -231,7 +232,7 @@ export default function Training() {
             className="absolute inset-x-3 bottom-[calc(96px+env(safe-area-inset-bottom))] z-10 rounded-[24px] bg-card p-3 shadow-2xl ring-1 ring-border">
             <div className="flex items-center gap-3">
               <Ring v={restLeft / rest.total} label={mmss(restLeft)} />
-              <div className="min-w-0 flex-1"><div className="text-[15px] font-bold">Rest</div><div className="text-[12px] text-muted-foreground" data-rest-saved={rest.note ? '1' : undefined}>{rest.note || 'Breathe. Next set when the ring empties.'}</div></div>
+              <div className="min-w-0 flex-1"><div className="text-[15px] font-bold">Rest</div><div className="truncate text-[12px] text-muted-foreground">{rest.exName}. Next set when the ring empties.</div></div>
               <button onClick={() => setRest(null)} aria-label="Skip rest" className="grid h-10 w-10 place-items-center rounded-full bg-secondary"><SkipForward size={17} /></button>
             </div>
             <div className="mt-2 flex gap-2">
@@ -239,6 +240,7 @@ export default function Training() {
               <button data-rest-plus onClick={() => nudgeRest(15)} className="h-10 flex-1 rounded-full bg-secondary text-[13px] font-semibold">+15s</button>
               <button data-rest-reset onClick={resetRest} className="h-10 flex-1 rounded-full bg-secondary text-[13px] font-semibold">Reset</button>
             </div>
+            {rest.note && <motion.div key={rest.note} initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="mt-2 text-center text-[12px] font-medium text-muted-foreground" data-rest-saved>{rest.note}</motion.div>}
           </motion.div>
         )}
       </AnimatePresence>

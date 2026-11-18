@@ -23,6 +23,7 @@ import { LocationCard } from '@/components/location'
 import { nowLoc, useStreaks } from '@/lib/live'
 import { useTogether, shareCore, ALL_ON } from '@/lib/together'
 import { MeAvatar } from '@/components/peer-avatar'
+import { useGame } from '@/lib/use-game'
 import { Mascot } from '@/components/mascot'
 import { useTodayWorkout } from '@/components/training'
 import { useCoachUnread, coachMood } from '@/lib/coachchat'
@@ -74,19 +75,19 @@ export default function Today() {
       {ctx === 'family' && <FamilyBoard />}
       {ctx?.startsWith('g:') && <GroupBoard code={ctx.slice(2)} />}
       {showCouple ? (<>
-        <div className="flex justify-end"><CoachTimer /></div>
+        <div className="flex justify-end"><CoachTimer /><LevelChip /></div>
         <CoupleBoard me={meShare} partner={partner} myAvatar={p.avatar} />
         <HeadToHead me={meShare} partner={partner} />
       </>) : (<>
       {ctxs.length === 0 && <div className="flex items-center gap-3 pt-1">
           <MeAvatar id={p.avatar} sex={p.sex} size={52} ring="var(--gold)"  />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2"><span className="truncate text-[12.5px] font-medium uppercase tracking-wide text-muted-foreground">{fmtDate(date, { weekday: 'short', day: 'numeric', month: 'short' })}</span><CoachTimer /></div>
+            <div className="flex items-center gap-2"><span className="truncate text-[12.5px] font-medium uppercase tracking-wide text-muted-foreground">{fmtDate(date, { weekday: 'short', day: 'numeric', month: 'short' })}</span><CoachTimer /><LevelChip /></div>
             <h1 className="truncate text-[27px] font-bold leading-tight tracking-tight">{greet}{p.name ? `, ${p.name.split(' ')[0]}` : ''}</h1>
           </div>
         </div>}
         {ctxs.length === 0 && <div data-partner-code={tv.code || ''}><TogetherStart /></div>}
-        {ctxs.length > 0 && <div className="mt-2 flex items-center justify-between"><span className="text-[12.5px] font-medium uppercase tracking-wide text-muted-foreground">{greet}{p.name ? `, ${p.name.split(' ')[0]}` : ''}</span><CoachTimer /></div>}
+        {ctxs.length > 0 && <div className="mt-2 flex items-center justify-between"><span className="text-[12.5px] font-medium uppercase tracking-wide text-muted-foreground">{greet}{p.name ? `, ${p.name.split(' ')[0]}` : ''}</span><CoachTimer /><LevelChip /></div>}
         {tv.couple?.status === 'pending' && ctx === 'partner' && <button onClick={() => openCtx({ kind: 'partnerOpts' })} className="mt-3 flex w-full items-center gap-2 rounded-2xl bg-secondary/70 px-3 py-2 text-left text-[12.5px] text-muted-foreground"><Fx name="link" size={22} />Waiting for {tv.couple.name ?? 'your partner'} to accept your link…</button>}
         <StreakPanel s={streaks} />
       </>)}
@@ -217,5 +218,16 @@ function RingStat({ label, color, v, t, unit }: { label: string; color: string; 
       <div className="text-[12px] font-semibold" style={{ color }}>{label}</div>
       <div className="num text-[20px] font-bold leading-tight">{Math.round(v).toLocaleString()}<span className="text-[13px] font-medium text-muted-foreground">/{Math.round(t).toLocaleString()} {unit}</span></div>
     </div>
+  )
+}
+
+/** Small level badge in the header: the game is one tap away from Today. */
+function LevelChip() {
+  const g = useGame()
+  return (
+    <button type="button" aria-label={`Level ${g.level.level}, open Progress`} data-level-chip={g.level.level} onClick={() => go('progress')} className="relative ml-auto grid h-7 w-7 shrink-0 place-items-center">
+      <svg viewBox="0 0 28 28" className="absolute inset-0 -rotate-90"><circle cx="14" cy="14" r="11.5" fill="var(--secondary)" stroke="var(--border)" strokeWidth="3" /><circle cx="14" cy="14" r="11.5" fill="none" stroke="var(--violet)" strokeWidth="3" strokeDasharray={72.3} strokeDashoffset={72.3 * (1 - g.level.pct)} strokeLinecap="round" /></svg>
+      <span className="num relative text-[11px] font-black">{g.level.level}</span>
+    </button>
   )
 }

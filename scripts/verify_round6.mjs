@@ -33,12 +33,11 @@ await check('guided snap', async () => {
   await page.setInputFiles('input[type=file]', '/tmp/meal.jpg')
   await page.waitForTimeout(300)
   await shot('snap-retake')
-  await page.getByRole('button', { name: 'Keep, next' }).click()
+  // the guide moves on by itself after a capture
   await page.waitForSelector('[data-snap-step=side]')
   await page.click('[data-snap-skip]')
   await page.waitForSelector('[data-snap-step=back]')
   await page.setInputFiles('input[type=file]', '/tmp/meal.jpg')
-  await page.getByRole('button', { name: 'Review' }).click()
   await page.waitForSelector('[data-snap-review]')
   await shot('snap-review')
   await page.click('[data-snap-save]')

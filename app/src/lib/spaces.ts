@@ -262,18 +262,21 @@ async function writeRole(sp: Space, canon: string, v: Record<string, unknown> | 
   const snap = await getDoc(parent)
   if (!snap.exists()) throw new Error('No group found with that code.')
   const roleRef = doc(db, 'groups', sp.docId, 'roles', canon)
-  const prev = await getDoc(roleRef)
-  const targetUid = (prev.data()?.uid as string) || uid
   if (v == null) return
   const members: string[] = snap.data().memberUids || []
-  if (!members.includes(uid) && snap.data().ownerUid !== uid && targetUid === uid) {
+  const outsider = !members.includes(uid) && snap.data().ownerUid !== uid
+  // Roles are members-only (rules), so someone joining must be added to the group before reading or writing
+  // their own role. An outsider can only ever write their own role, so it's safe to skip the read for them.
+  if (outsider) {
     if ((snap.data().kickedUids || []).includes(uid)) throw new Error('An admin removed you. Ask them to add you back.')
     await updateDoc(parent, { memberUids: arrayUnion(uid), size: members.length + 1 })
     sp.resub()
   }
+  const prev = outsider ? null : await getDoc(roleRef)
+  const targetUid = (prev?.data()?.uid as string) || uid
   await setDoc(roleRef, docData({ ...v, uid: targetUid, canon, at: v.at || now() }))
   if (v.kicked && targetUid) await updateDoc(parent, { memberUids: arrayRemove(targetUid), kickedUids: arrayUnion(targetUid), size: Math.max(0, members.filter((x) => x !== targetUid).length) })
-  else if (prev.exists() && prev.data()?.admin !== !!v.admin && targetUid && targetUid !== snap.data().ownerUid) {
+  else if (prev?.exists() && prev.data()?.admin !== !!v.admin && targetUid && targetUid !== snap.data().ownerUid) {
     await updateDoc(parent, v.admin ? { adminUids: arrayUnion(targetUid) } : { adminUids: arrayRemove(targetUid) })
   }
 }

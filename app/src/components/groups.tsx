@@ -25,10 +25,10 @@ export const groupIconSrc = (n: string, size = 96) => files[`../assets/groups/g-
 export const tierSrc = (t: Tier, size = 40) => files[`../assets/groups/tier-${t.toLowerCase()}-${size > 48 ? 192 : 96}.webp`]
 const first = (n?: string) => (n || '').split(' ')[0] || 'Member'
 
-export function GroupPic({ g, size = 56, gray, className }: { g: { image?: string; icon: GroupIcon; name?: string }; size?: number; gray?: boolean; className?: string }) {
+export function GroupPic({ g, size = 56, gray, className, view = true }: { g: { image?: string; icon: GroupIcon; name?: string }; size?: number; gray?: boolean; className?: string; view?: boolean }) {
   const src = g.image || groupIconSrc(g.icon, size)
   const open = (e: React.MouseEvent) => { if (!g.image) return; e.stopPropagation(); openViewer([{ full: g.image, name: g.name || 'Group', at: 'Group photo' }], 0, (e.currentTarget as HTMLElement).getBoundingClientRect()) }
-  return <img src={src} alt="" draggable={false} onClick={g.image ? open : undefined} className={cn('shrink-0 select-none rounded-full object-cover', g.image && 'cursor-zoom-in', className)} style={{ width: size, height: size, filter: gray ? 'grayscale(1)' : undefined }} />
+  return <img src={src} alt="" draggable={false} onClick={g.image && view ? open : undefined} data-view-group={g.image && view ? '1' : undefined} className={cn('shrink-0 select-none rounded-full object-cover', g.image && view && 'cursor-zoom-in', className)} style={{ width: size, height: size, filter: gray ? 'grayscale(1)' : undefined }} />
 }
 /** C/B/A tiers are pictures only (bronze, silver, gold); S shows its letter. */
 export function TierEmblem({ tier, size = 34, showLabel }: { tier: Tier; size?: number; showLabel?: boolean }) {
@@ -163,7 +163,7 @@ export function ImagePick({ value, icon, onImage, onIcon }: { value?: string | n
     <div>
       <div className="flex items-center gap-3">
         <button onClick={() => ref.current?.click()} className="relative" data-group-image-pick aria-label="Upload group picture">
-          <GroupPic g={{ image: value ?? undefined, icon }} size={76} />
+          <GroupPic g={{ image: value ?? undefined, icon }} size={76} view={false} />
           <span className="absolute -bottom-1 -right-1 grid h-7 w-7 place-items-center rounded-full bg-[var(--move)] text-white ring-2 ring-popover">{busy ? <span className="h-3 w-3 animate-spin rounded-full border-2 border-white border-t-transparent" /> : <Camera size={14} />}</span>
         </button>
         <div className="text-[12.5px] text-muted-foreground">Upload a picture, or pick one of ours.{value && <button className="ml-1 font-semibold text-[var(--move)]" onClick={() => onImage(null)}>Remove picture</button>}</div>

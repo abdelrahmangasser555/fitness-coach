@@ -17,6 +17,8 @@ import { cn } from '@/lib/utils'
 import { useGame } from '@/lib/use-game'
 import { useTogether } from '@/lib/together'
 import { openViewer } from '@/lib/viewer'
+import { useGroups } from '@/lib/groups'
+import { canonCode } from '@/lib/crypto'
 
 type Metric = 'weightKg' | 'bodyFatPct' | 'muscleKg' | 'waistCm'
 const METRICS: { key: Metric; label: string; unit: string; tone: 'violet' | 'move' | 'fuel' | 'train'; goodDown: boolean }[] = [
@@ -31,6 +33,7 @@ export default function Progress() {
   const p = useProfile()
   const game = useGame()
   const tv = useTogether()
+  const groups = useGroups()
   const t = useToday()
   const bodyKeys = store.keysWithPrefix('body:')
   const days = bodyKeys.map((k) => store.get<BodyDay>(k)!).filter(Boolean).sort((a, b) => a.date.localeCompare(b.date))
@@ -66,9 +69,11 @@ export default function Progress() {
       </div>
       <p className="text-[13px] text-muted-foreground">Since {fmtDate(p.startDate, { day: 'numeric', month: 'long' })} · {p.goal}</p>
       <LevelCard game={game} />
+      <StreakCalendar game={game} />
+      <WeightGoal game={game} />
       <Quests game={game} />
       <Badges game={game} />
-      <CompareRow me={game.week.score} partner={tv.couple?.partner} family={tv.family?.members} name={p.name} />
+      <PeopleBoards me={game.week.score} myCode={tv.code} partner={tv.couple?.status === 'active' ? tv.couple?.partner : undefined} family={tv.family} groups={groups} />
 
       <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
         {METRICS.map((m) => { const s = series[m.key]; const first = s[0]; const last = s[s.length - 1]; const delta = first && last && s.length > 1 ? last.value - first.value : null; const good = delta != null && (m.goodDown ? delta < 0 : delta > 0); return (
@@ -153,8 +158,7 @@ function LevelCard({ game }: { game: ReturnType<typeof useGame> }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5 font-bold"><Flame size={16} className="text-[var(--move)]" />{game.streakDays ? `${game.streakDays}-day streak` : 'Start a streak'}</div>
         <div className="mt-1 h-2 overflow-hidden rounded-full bg-secondary"><div className="h-full rounded-full bg-[var(--violet)]" style={{ width: `${Math.round(lv.pct * 100)}%` }} /></div>
-        <div className="mt-1 text-[12px] text-muted-foreground">{lv.into} / {lv.span} XP to level {lv.level + 1} · best streak {game.streakBest || 0}</div>
-        {game.calendar.length > 0 && <div className="mt-2 flex gap-1">{game.calendar.slice(-14).map((d) => <span key={d.date} title={d.date} className="h-2.5 w-2.5 rounded-full" style={{ background: d.state === 'verified' ? 'var(--move)' : d.state === 'pending' ? 'var(--gold)' : d.state === 'rest' ? 'var(--train)' : 'var(--secondary)' }} />)}</div>}
+        <div className="mt-1 text-[12px] text-muted-foreground">{lv.into} / {lv.span} XP to level {lv.level + 1} · {lv.xp} XP total · best streak {game.streakBest || 0}</div>
       </div>
     </Card>
   )
@@ -191,27 +195,82 @@ function Badges({ game }: { game: ReturnType<typeof useGame> }) {
     </>
   )
 }
-function CompareRow({ me, partner, family, name }: { me: number; partner?: { name: string; streaks?: { week: { score: number } } }; family?: { name: string; streaks?: { week: { score: number } } }[]; name: string }) {
-  const rows = [
-    { name: name || 'You', score: me, me: true },
-    ...(partner ? [{ name: partner.name, score: partner.streaks?.week.score || 0, me: false }] : []),
-    ...(family || []).filter((m) => m.name !== name).slice(0, 4).map((m) => ({ name: m.name, score: m.streaks?.week.score || 0, me: false })),
-  ]
-  if (rows.length < 2) return null
-  const max = Math.max(1, ...rows.map((r) => r.score))
+type Board = { id: string; title: string; kind: 'Partner' | 'Family' | 'Group'; rows: { name: string; score: number; me: boolean }[] }
+/** Where you stand this week: against your partner, your family and every group you compete in. */
+function PeopleBoards({ me, myCode, partner, family, groups }: { me: number; myCode: string | null; partner?: { name: string; streaks?: { week: { score: number } } }; family: { name: string; members: { code: string; name: string; streaks?: { week: { score: number } } }[] } | null; groups: { code: string; name: string; me?: { code: string }; ranked: { code: string; name: string; share?: { streaks?: { week: { score: number } } } }[] }[] }) {
+  const mine = (c?: string) => !!c && !!myCode && canonCode(c) === canonCode(myCode)
+  const boards: Board[] = []
+  if (partner) boards.push({ id: 'couple', title: partner.name, kind: 'Partner', rows: [{ name: 'You', score: me, me: true }, { name: partner.name, score: partner.streaks?.week.score || 0, me: false }] })
+  if (family && family.members.length > 1) boards.push({ id: 'family', title: family.name || 'Family', kind: 'Family', rows: family.members.map((m) => (mine(m.code) ? { name: 'You', score: me, me: true } : { name: m.name, score: m.streaks?.week.score || 0, me: false })) })
+  for (const g of groups) if (g.me && g.ranked.length > 1) boards.push({ id: g.code, title: g.name || 'Group', kind: 'Group', rows: g.ranked.map((m) => (mine(m.code) ? { name: 'You', score: me, me: true } : { name: m.name, score: m.share?.streaks?.week.score || 0, me: false })) })
+  if (!boards.length) return (
+    <>
+      <SectionTitle sub="This week, Saturday to today">With your people</SectionTitle>
+      <Card className="flex items-center gap-3" onClick={() => go('together')}><Fx name="crown" size={46} /><div className="flex-1"><div className="font-semibold">Compete with someone</div><div className="text-[12.5px] text-muted-foreground">Add a partner, family or group to see who leads the week.</div></div></Card>
+    </>
+  )
   return (
     <>
       <SectionTitle sub="This week, Saturday to today">With your people</SectionTitle>
-      <Card className="space-y-2 p-3" data-rank-board>
-        {rows.sort((a, b) => b.score - a.score).map((r, i) => (
-          <div key={r.name + i} className="flex items-center gap-2">
-            <span className="num w-5 text-[13px] font-bold text-muted-foreground">{i + 1}</span>
-            <div className="min-w-0 flex-1"><div className="truncate text-[13px] font-semibold">{r.me ? 'You' : r.name}</div><div className="mt-1 h-1.5 overflow-hidden rounded-full bg-secondary"><div className="h-full rounded-full" style={{ width: `${(r.score / max) * 100}%`, background: r.me ? 'var(--move)' : 'var(--violet)' }} /></div></div>
-            <span className="num text-[13px] font-bold">{r.score}</span>
-          </div>
-        ))}
-      </Card>
+      <div className="space-y-2" data-rank-board>
+        {boards.map((b) => {
+          const rows = [...b.rows].sort((x, y) => y.score - x.score || Number(y.me) - Number(x.me))
+          // ties share a place, so 0 vs 0 reads the same on every board
+          const pos = 1 + rows.filter((r) => !r.me && r.score > me).length
+          const lead = rows.find((r) => !r.me && r.score >= rows[0].score) ?? rows[0]
+          const max = Math.max(1, rows[0].score)
+          const others = rows.filter((r) => !r.me)
+          const gap = pos === 1 ? me - Math.max(0, ...others.map((r) => r.score)) : rows[0].score - me
+          return (
+            <Card key={b.id} className="p-3" data-board={b.kind.toLowerCase()}>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="min-w-0"><div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{b.kind}</div><div className="truncate text-[14px] font-bold">{b.title}</div></div>
+                <span className={cn('num shrink-0 rounded-full px-2.5 py-1 text-[12px] font-bold', pos === 1 ? 'bg-[var(--gold)] text-black' : 'bg-secondary')}>{pos === 1 ? '1st' : `#${pos} of ${rows.length}`}</span>
+              </div>
+              {rows.slice(0, 5).map((r, i) => (
+                <div key={r.name + i} className="flex items-center gap-2 py-0.5">
+                  <span className="num w-4 text-[12px] font-bold text-muted-foreground">{i + 1}</span>
+                  <div className="min-w-0 flex-1"><div className={cn('truncate text-[13px]', r.me ? 'font-bold' : 'font-medium')}>{r.name}</div><div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-secondary"><motion.div initial={{ width: 0 }} animate={{ width: `${(r.score / max) * 100}%` }} transition={{ duration: 0.6, delay: i * 0.05 }} className="h-full rounded-full" style={{ background: r.me ? 'var(--move)' : 'var(--violet)' }} /></div></div>
+                  <span className="num text-[12.5px] font-bold">{r.score}</span>
+                </div>
+              ))}
+              <div className="mt-1.5 text-[12px] text-muted-foreground">{pos === 1 ? (gap > 0 ? `You lead by ${gap} pts. Hold it.` : 'Tied at the top. One workout breaks it.') : `${gap} pts behind ${lead.name}. A verified session is worth it.`}</div>
+            </Card>
+          )
+        })}
+      </div>
     </>
+  )
+}
+
+function StreakCalendar({ game }: { game: ReturnType<typeof useGame> }) {
+  const cal = game.calendar.slice(-28)
+  if (!cal.length) return null
+  const tone = (st: string) => (st === 'verified' ? 'var(--move)' : st === 'pending' ? 'var(--gold)' : st === 'rest' ? 'color-mix(in oklab, var(--train) 45%, transparent)' : 'var(--secondary)')
+  return (
+    <Card className="mt-2 p-3" data-streak-calendar>
+      <div className="mb-2 flex items-center justify-between"><div className="flex items-center gap-1.5 text-[13px] font-bold"><motion.span animate={game.streakDays ? { scale: [1, 1.18, 1] } : {}} transition={{ repeat: Infinity, duration: 1.6 }}><Flame size={18} className={game.streakDays ? 'fill-[var(--move)] text-[var(--move)]' : 'text-muted-foreground'} /></motion.span>Gym streak</div><span className="text-[11.5px] text-muted-foreground">Last 4 weeks</span></div>
+      <div className="grid grid-cols-7 gap-1.5">
+        {cal.map((d) => <div key={d.date} title={d.date} data-cal-state={d.state} className="grid aspect-square place-items-center rounded-lg text-[10px] font-semibold" style={{ background: tone(d.state), color: d.state === 'verified' ? 'white' : undefined }}>{Number(d.date.slice(8))}</div>)}
+      </div>
+      <div className="mt-2 flex gap-3 text-[11px] text-muted-foreground"><span className="flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-[var(--move)]" />Verified</span><span className="flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-[var(--gold)]" />Waiting</span><span className="flex items-center gap-1"><i className="h-2 w-2 rounded-full" style={{ background: tone('rest') }} />Rest</span></div>
+    </Card>
+  )
+}
+
+function WeightGoal({ game }: { game: ReturnType<typeof useGame> }) {
+  const w = game.weight
+  if (!w?.now || !w.target || !w.start) return null
+  const total = Math.abs(w.start - w.target) || 1
+  const done = Math.max(0, Math.min(total, w.start > w.target ? w.start - w.now : w.now - w.start))
+  const left = Math.round(Math.abs(w.now - w.target) * 10) / 10
+  const pct = done / total
+  return (
+    <Card className="mt-2 p-3" data-weight-goal>
+      <div className="flex items-end justify-between"><div><div className="text-[11.5px] text-muted-foreground">Toward your target</div><div className="num text-[22px] font-bold leading-tight">{w.now}<span className="text-[12px] font-medium text-muted-foreground"> kg</span></div></div><div className="text-right text-[12px] text-muted-foreground"><div className="num font-semibold text-foreground">{w.target} kg</div>target</div></div>
+      <div className="relative mt-2 h-3 overflow-hidden rounded-full bg-secondary"><motion.div initial={{ width: 0 }} animate={{ width: `${pct * 100}%` }} transition={{ duration: 0.8 }} className="h-full rounded-full bg-[var(--fuel)]" /></div>
+      <div className="mt-1.5 flex justify-between text-[12px] text-muted-foreground"><span>Started {w.start} kg</span><span className="font-semibold text-foreground">{left <= 0 ? 'Target reached' : `${Math.round(done * 10) / 10} kg down · ${left} to go`}</span></div>
+    </Card>
   )
 }
 

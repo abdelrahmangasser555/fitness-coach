@@ -18,6 +18,8 @@ export type Space = {
   top: string
   ready: Promise<void>
   reload: () => Promise<void>
+  /** Restart listeners that were refused (e.g. before the thread existed or before we joined). */
+  resub: () => void
 }
 
 /** Firestore rejects `undefined` fields. Drop them, including nested ones, before every write. */
@@ -87,25 +89,39 @@ export async function space(label: string, secret: string): Promise<Space> {
   if (have) return have
   const { kind, docId } = classify(label, secret)
   let ready!: () => void
-  const sp: Space = { id, label, secret, kind, docId, entries: {}, top: '', ready: new Promise<void>((r) => { ready = r }), reload: async () => { await sp.ready } }
+  const sp: Space = { id, label, secret, kind, docId, entries: {}, top: '', ready: new Promise<void>((r) => { ready = r }), reload: async () => { await sp.ready }, resub: () => {} }
   spaces.set(id, sp)
   let pending = kind === 'thread' ? 4 : kind === 'family' || kind === 'group' ? 3 : 1
   const arm = () => { if (pending > 0 && --pending === 0) ready() }
-  const unsubs: Unsubscribe[] = []
-  const watch = (u: Unsubscribe) => unsubs.push(u)
+  // A listener that the rules refuse (the thread doc doesn't exist yet, or we haven't joined the
+  // family/group yet) dies for good in the Firestore SDK. Keep retrying with backoff, and restart
+  // right away after we create or join the space, so replies show up without a reload.
+  const restarts: (() => void)[] = []
+  const live = (subscribe: (onErr: () => void) => Unsubscribe) => {
+    let armed = false; let dead = false; let delay = 1000; let timer: ReturnType<typeof setTimeout> | undefined
+    const once = () => { if (!armed) { armed = true; arm() } }
+    const start = () => {
+      dead = false
+      subscribe(() => { once(); dead = true; timer = setTimeout(start, delay); delay = Math.min(delay * 2, 30_000) })
+    }
+    restarts.push(() => { if (dead) { clearTimeout(timer); delay = 1000; start() } })
+    start()
+    return once
+  }
+  sp.resub = () => restarts.forEach((f) => f())
   const rebuild = (prefix: string, qs: { forEach: (fn: (d: { id: string; data: () => Record<string, unknown> }) => void) => void }, value: (d: Record<string, unknown>, id: string) => unknown, key: (d: Record<string, unknown>, id: string) => string) => {
     for (const k of Object.keys(sp.entries)) if (k.startsWith(prefix)) delete sp.entries[k]
     qs.forEach((d) => setEntry(sp, key(d.data(), d.id), value(d.data(), d.id), (d.data().at as string) || ''))
     emit(); arm()
   }
   if (kind === 'card') {
-    watch(onSnapshot(parentRef(sp), (s) => { setEntry(sp, 'card', s.exists() ? strip(s.data()) : null, s.data()?.at || ''); emit(); arm() }, () => arm()))
+    live((onErr) => onSnapshot(parentRef(sp), (s) => { setEntry(sp, 'card', s.exists() ? strip(s.data()) : null, s.data()?.at || ''); emit(); arm() }, () => onErr()))
   } else if (kind === 'inbox') {
-    watch(onSnapshot(subcol(sp, 'requests'), (qs) => rebuild('req:', qs, (d) => strip(d), (d, id) => `req:${(d.from as string) || id}`), () => arm()))
+    live((onErr) => onSnapshot(subcol(sp, 'requests'), (qs) => rebuild('req:', qs, (d) => strip(d), (d, id) => `req:${(d.from as string) || id}`), () => onErr()))
   } else if (kind === 'couple') {
-    watch(onSnapshot(subcol(sp, 'shares'), (qs) => rebuild('share:', qs, (d) => strip(d), (d, id) => `share:${(d.code as string) || id}`), () => arm()))
+    live((onErr) => onSnapshot(subcol(sp, 'shares'), (qs) => rebuild('share:', qs, (d) => strip(d), (d, id) => `share:${(d.code as string) || id}`), () => onErr()))
   } else if (kind === 'family' || kind === 'group') {
-    watch(onSnapshot(parentRef(sp), (s) => {
+    live((onErr) => onSnapshot(parentRef(sp), (s) => {
       const d = s.data() || {}
       if (kind === 'family') setEntry(sp, 'meta', s.exists() ? { name: d.name, createdAt: d.createdAt, size: d.size } : null, d.createdAt || '')
       else {
@@ -113,21 +129,20 @@ export async function space(label: string, secret: string): Promise<Space> {
         if (s.exists()) setEntry(sp, 'image', d.image ?? null, d.createdAt || '')
       }
       emit(); arm()
-    }, () => arm()))
-    watch(onSnapshot(subcol(sp, 'shares'), (qs) => rebuild('share:', qs, (d) => strip(d), (d, id) => `share:${(d.code as string) || id}`), () => arm()))
-    if (kind === 'group') watch(onSnapshot(subcol(sp, 'roles'), (qs) => rebuild('role:', qs, (d) => strip(d), (_d, id) => `role:${id}`), () => arm()))
-    else watch(onSnapshot(subcol(sp, 'memories'), (qs) => rebuild('mem:', qs, (d) => strip(d), (_d, id) => `mem:${id}`), () => arm()))
+    }, () => onErr()))
+    live((onErr) => onSnapshot(subcol(sp, 'shares'), (qs) => rebuild('share:', qs, (d) => strip(d), (d, id) => `share:${(d.code as string) || id}`), () => onErr()))
+    if (kind === 'group') live((onErr) => onSnapshot(subcol(sp, 'roles'), (qs) => rebuild('role:', qs, (d) => strip(d), (_d, id) => `role:${id}`), () => onErr()))
+    else live((onErr) => onSnapshot(subcol(sp, 'memories'), (qs) => rebuild('mem:', qs, (d) => strip(d), (_d, id) => `mem:${id}`), () => onErr()))
   } else {
-    watch(onSnapshot(subcol(sp, 'messages'), (qs) => rebuild('m:', qs, (d) => strip(d), (_d, id) => `m:${id}`), () => arm()))
-    watch(onSnapshot(subcol(sp, 'reads'), (qs) => {
+    live((onErr) => onSnapshot(subcol(sp, 'messages'), (qs) => rebuild('m:', qs, (d) => strip(d), (_d, id) => `m:${id}`), () => onErr()))
+    live((onErr) => onSnapshot(subcol(sp, 'reads'), (qs) => {
       for (const k of Object.keys(sp.entries)) if (k.startsWith('read:')) delete sp.entries[k]
       qs.forEach((d) => setEntry(sp, `read:${d.id}`, d.data().at, d.data().at || ''))
       emit(); arm()
-    }, () => arm()))
-    watch(onSnapshot(subcol(sp, 'memories'), (qs) => rebuild('mem:', qs, (d) => strip(d), (_d, id) => `mem:${id}`), () => arm()))
-    watch(onSnapshot(subcol(sp, 'drive'), (qs) => rebuild('drive:', qs, (d) => strip(d), (_d, id) => `drive:${id}`), () => arm()))
+    }, () => onErr()))
+    live((onErr) => onSnapshot(subcol(sp, 'memories'), (qs) => rebuild('mem:', qs, (d) => strip(d), (_d, id) => `mem:${id}`), () => onErr()))
+    live((onErr) => onSnapshot(subcol(sp, 'drive'), (qs) => rebuild('drive:', qs, (d) => strip(d), (_d, id) => `drive:${id}`), () => onErr()))
   }
-  void unsubs
   return sp
 }
 
@@ -192,6 +207,7 @@ async function ensureCouple(sp: Space) {
   const uids = [await cardUid(a), await cardUid(b)].filter(Boolean) as string[]
   if (uids.length !== 2 || !uids.includes(me())) throw new Error('Ask them to open the app once so their card is published, then try again.')
   await setDoc(ref, { codes: [a, b], memberUids: uids, createdAt: now() })
+  sp.resub()
 }
 
 async function ensureThread(sp: Space) {
@@ -201,6 +217,7 @@ async function ensureThread(sp: Space) {
   const uids = [await cardUid(parts[0]), await cardUid(parts[1])].filter(Boolean) as string[]
   if (uids.length < 2 || !uids.includes(me())) throw new Error('Their card isn’t published yet. Ask them to open the app, then try again.')
   await setDoc(ref, { memberUids: uids, codes: parts, kind: 'dm', createdAt: now() })
+  sp.resub()
 }
 
 async function writeMeta(sp: Space, v: Record<string, unknown>, uid: string) {
@@ -212,6 +229,7 @@ async function writeMeta(sp: Space, v: Record<string, unknown>, uid: string) {
       createdAt: v.createdAt || now(), ownerUid: uid, memberUids: [uid], adminUids: [uid], kickedUids: [], size: 1,
     }
     await setDoc(ref, sp.kind === 'family' ? { name: v.name, createdAt: v.createdAt || now(), ownerUid: uid, memberUids: [uid], kickedUids: [], size: 1 } : base)
+    sp.resub()
     return
   }
   const patch: Record<string, unknown> = {}
@@ -234,6 +252,7 @@ async function writeMemberShare(sp: Space, codePretty: string, v: unknown, uid: 
   if (!members.includes(uid)) {
     if ((snap.data().kickedUids || []).includes(uid)) throw new Error('An admin removed you. Ask them to add you back.')
     await updateDoc(parent, { memberUids: arrayUnion(uid), size: members.length + 1 })
+    sp.resub()
   }
   await writeShare(shareRef, codePretty, v, uid)
 }
@@ -250,6 +269,7 @@ async function writeRole(sp: Space, canon: string, v: Record<string, unknown> | 
   if (!members.includes(uid) && snap.data().ownerUid !== uid && targetUid === uid) {
     if ((snap.data().kickedUids || []).includes(uid)) throw new Error('An admin removed you. Ask them to add you back.')
     await updateDoc(parent, { memberUids: arrayUnion(uid), size: members.length + 1 })
+    sp.resub()
   }
   await setDoc(roleRef, docData({ ...v, uid: targetUid, canon, at: v.at || now() }))
   if (v.kicked && targetUid) await updateDoc(parent, { memberUids: arrayRemove(targetUid), kickedUids: arrayUnion(targetUid), size: Math.max(0, members.filter((x) => x !== targetUid).length) })

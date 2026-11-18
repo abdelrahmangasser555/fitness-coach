@@ -35,6 +35,12 @@ export async function deleteAccount(uid: string) {
   await dropUid('couples', uid, 'couple')
   await dropUid('families', uid, 'family')
   await dropUid('groups', uid, 'groups')
+  // The app leaves its family/groups before calling delete, so an owner's now-empty spaces are not
+  // found by membership. Remove those too.
+  for (const col of ['families', 'groups']) {
+    const owned = await db.collection(col).where('ownerUid', '==', uid).get()
+    for (const d of owned.docs) if (!((d.data().memberUids as string[]) || []).length) await dropSpace(col, d.ref)
+  }
   const threads = await db.collection('threads').where('memberUids', 'array-contains', uid).get()
   for (const t of threads.docs) {
     const rest = ((t.data().memberUids as string[]) || []).filter((x) => x !== uid)

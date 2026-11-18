@@ -19,7 +19,16 @@ async function membersOf(col: string, id: string) {
 export async function canAccess(uid: string, key: string, write: boolean) {
   const p = parseKey(key)
   if (!p) return false
-  if (p.scope === 'user') return p.owner === uid
+  if (p.scope === 'user') {
+    if (p.owner === uid) return true
+    // Photos copied from here.now live under users/legacy-<SID>/. Only the account that claimed that Sync ID may read them.
+    if (!write && p.owner.startsWith('legacy-')) {
+      const me = await db.doc(`users/${uid}`).get()
+      const sid = String(me.data()?.legacySid || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^FIT/, '')
+      return !!sid && p.owner === `legacy-${sid}`
+    }
+    return false
+  }
   if (p.scope === 'cards') {
     const card = await db.doc(`cards/${p.id}`).get()
     if (write) return card.data()?.uid === uid

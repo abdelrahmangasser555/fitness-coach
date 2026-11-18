@@ -45,8 +45,10 @@ service cloud.firestore {
       }
     }
 
+    // Top-level shared docs are opened by code only. `get`, not `read`, so nobody can list every
+    // card, family, group or workout and join or read spaces they were never invited to.
     match /cards/{code} {
-      allow read: if signedIn();
+      allow get: if signedIn();
       allow create: if signedIn() && request.resource.data.uid == uid();
       allow update: if signedIn() && resource.data.uid == uid() && request.resource.data.uid == uid();
       allow delete: if false;
@@ -84,7 +86,7 @@ service cloud.firestore {
     }
 
     match /families/{code} {
-      allow read: if signedIn();
+      allow get: if signedIn();
       allow create: if signedIn()
         && request.resource.data.ownerUid == uid()
         && uid() in request.resource.data.memberUids
@@ -136,7 +138,7 @@ service cloud.firestore {
           && request.resource.data.get('adminUids', []) == resource.data.get('adminUids', [])
           && request.resource.data.get('kickedUids', []) == resource.data.get('kickedUids', []);
       }
-      allow read: if signedIn();
+      allow get: if signedIn();
       allow create: if signedIn()
         && request.resource.data.ownerUid == uid()
         && uid() in request.resource.data.memberUids
@@ -214,7 +216,7 @@ service cloud.firestore {
     }
 
     match /workouts/{id} {
-      allow read: if signedIn();
+      allow get: if signedIn();
       allow create: if signedIn() && request.resource.data.ownerUid == uid();
       allow update, delete: if signedIn() && resource.data.ownerUid == uid();
     }

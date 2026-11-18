@@ -2,7 +2,7 @@
 //   npx firebase emulators:exec --only firestore,storage --project demo-fitness-coach "node scripts/rules.test.mjs"
 import fs from 'node:fs'
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing'
-import { doc, setDoc, getDoc, updateDoc } from 'firebase/firestore'
+import { doc, setDoc, getDoc, getDocs, updateDoc, collection, addDoc } from 'firebase/firestore'
 
 const testEnv = await initializeTestEnvironment({
   projectId: 'demo-fitness-coach',
@@ -40,6 +40,10 @@ await check('inbox request only from the sender card', async () => {
   await assertSucceeds(setDoc(doc(bob().firestore(), 'inboxes/FCAAAAAAAAAA/requests/FCBBBBBBBBBB'), { from: 'FC-BBBBB-BBBBB', fromUid: 'bob', type: 'couple', at: 't' }))
   await assertFails(setDoc(doc(alice().firestore(), 'inboxes/FCAAAAAAAAAA/requests/FCBBBBBBBBBB'), { from: 'FC-BBBBB-BBBBB', fromUid: 'alice', type: 'couple', at: 't' }))
 })
+await check('the inbox owner can list requests, a stranger cannot', async () => {
+  await assertSucceeds(getDocs(collection(alice().firestore(), 'inboxes/FCAAAAAAAAAA/requests')))
+  await assertFails(getDocs(collection(testEnv.authenticatedContext('cara').firestore(), 'inboxes/FCAAAAAAAAAA/requests')))
+})
 await check('couple shares are partner-only', async () => {
   await assertSucceeds(setDoc(doc(alice().firestore(), 'couples/FCAAAAAAAAAA_FCBBBBBBBBBB'), { memberUids: ['alice', 'bob'], codes: ['FCAAAAAAAAAA', 'FCBBBBBBBBBB'] }))
   await assertSucceeds(setDoc(doc(alice().firestore(), 'couples/FCAAAAAAAAAA_FCBBBBBBBBBB/shares/FCAAAAAAAAAA'), { uid: 'alice', code: 'FC-AAAAA-AAAAA', name: 'Alice', streaks: { gym: { days: 1 } } }))
@@ -62,6 +66,34 @@ await check('group admin edits meta, a member cannot, a stranger cannot read sha
   const cara = testEnv.authenticatedContext('cara')
   await assertFails(getDoc(doc(cara.firestore(), 'groups/GRPAAAAAAAAAAAA/shares/FCAAAAAAAAAA')))
   await assertSucceeds(getDoc(doc(cara.firestore(), 'groups/GRPAAAAAAAAAAAA')))
+})
+await check('nobody can list cards, families, groups or workouts', async () => {
+  const cara = testEnv.authenticatedContext('cara').firestore()
+  await assertFails(getDocs(collection(cara, 'cards')))
+  await assertFails(getDocs(collection(cara, 'families')))
+  await assertFails(getDocs(collection(cara, 'groups')))
+  await assertFails(getDocs(collection(cara, 'workouts')))
+})
+await check('a stranger cannot read another user or their subcollections', async () => {
+  await assertFails(getDoc(doc(bob().firestore(), 'users/alice')))
+  await assertFails(getDocs(collection(bob().firestore(), 'users/alice/days')))
+})
+await check('a kicked member cannot rejoin a group', async () => {
+  await assertSucceeds(updateDoc(doc(alice().firestore(), 'groups/GRPAAAAAAAAAAAA'), { memberUids: ['alice'], kickedUids: ['bob'], size: 1 }))
+  await assertFails(updateDoc(doc(bob().firestore(), 'groups/GRPAAAAAAAAAAAA'), { memberUids: ['alice', 'bob'], size: 2 }))
+})
+await check('thread messages are members-only', async () => {
+  await assertSucceeds(setDoc(doc(alice().firestore(), 'threads/DM_A_B'), { memberUids: ['alice', 'bob'], kind: 'dm' }))
+  await assertSucceeds(setDoc(doc(alice().firestore(), 'threads/DM_A_B/messages/m1'), { uid: 'alice', text: 'hi' }))
+  await assertSucceeds(getDoc(doc(bob().firestore(), 'threads/DM_A_B/messages/m1')))
+  await assertFails(setDoc(doc(bob().firestore(), 'threads/DM_A_B/messages/m2'), { uid: 'alice', text: 'spoof' }))
+  const cara = testEnv.authenticatedContext('cara').firestore()
+  await assertFails(getDoc(doc(cara, 'threads/DM_A_B/messages/m1')))
+  await assertFails(getDocs(collection(cara, 'threads/DM_A_B/messages')))
+})
+await check('legacy and server collections are closed', async () => {
+  await assertFails(getDoc(doc(alice().firestore(), 'legacy/ABCD')))
+  await assertFails(getDoc(doc(alice().firestore(), 'deletions/alice')))
 })
 await testEnv.cleanup()
 if (failed) { console.error(failed, 'failed'); process.exit(1) }

@@ -1,8 +1,12 @@
 # Fitness Coach: coach API (for the bot on the box)
 
-Live app: https://blissful-sonnet-qjq8.here.now/  (here.now slug `blissful-sonnet-qjq8`, display name "Fitness Coach")
-Gasser's Sync ID: `FIT-BSES-SNT6-4HG7` (saved in `~/.fitness-coach/config.json`, so `--sid` is optional for him)
-Device link for Gasser: https://blissful-sonnet-qjq8.here.now/#/join/FIT-BSES-SNT6-4HG7
+The CLI is `node scripts/coach.mjs <cmd>`. It calls `POST $COACH_API_URL/api/coach/<cmd>` with `Authorization: Bearer $COACH_API_TOKEN` (or `apiUrl` / `coachToken` in `~/.fitness-coach/config.json`). Production URL: https://fitness-coach-steel-omega.vercel.app . Schema, rules and deploy steps: `docs/BACKEND.md`.
+
+Command names and JSON shapes below are unchanged. `tick` returns `{"work":false}` when `users.signal.open` is empty. `chat` includes `pendingChat`. `chat-reply` writes the message and sends a push on that request, not on the next 15-minute loop. Meal, snap and workout reminders run from `GET /api/cron/remind` (Vercel Cron), not from `tick`.
+
+Gasser's old Sync ID `FIT-BSES-SNT6-4HG7` still identifies the legacy account until he claims it. After claim, use `--user` (the uid prefix from `tick`) rather than `--sid`.
+
+The here.now storage notes further down are the migration source. New writes go to Firestore.
 
 ## How storage works
 here.now has no separate KV product; its server-side storage is **Site Data** (a validated record database per site,
@@ -101,7 +105,7 @@ On first open the app posts `{sid, at}` RSA-OAEP encrypted with the coach key (s
 ### Google Drive layout (per user)
 `Fitness Coach` (`1rqg4cOik9HyQQEZDzh4TAbZI0gyIyUJa`) / `<SyncID>` (new users: `<Name> (<SyncID>)`) / `Body Progress/<date>`, `Food`, `Body Scans`, `Gym Check-ins`, `Profile`, `Chat media`, `Memories`.
 Folder ids live in `DRIVE.json → users[<SyncID>]` (`folder, folderName?, bodyProgress, food, bodyScans, gymCheckins, profile, chatMedia, memories, dated{bodyProgress_<date>}`). Each person's media goes to their own folder: chat media and memory photos are filed by whoever sent/added them.
-`pending` returns `target {path, sub, dated, folderId, parentId}` per blob; when `folderId` is null create it under `parentId`
+`pending` returns `target {path, sub, dated, folderId, parentId}` per blob, plus `signedUrls` (storage key → 6-hour GET URL: S3 presigned while `CLOUDFRONT_DOMAIN` is unset, CloudFront signed once it is). `export-blob` still returns the file bytes. When `folderId` is null create it under `parentId`
 (or create the user folder tree first: `drive-folders` says what is missing) and record it with `drive-set`.
 
 ## CLI: `node /workspace/fitness-coach/scripts/coach.mjs <cmd>`

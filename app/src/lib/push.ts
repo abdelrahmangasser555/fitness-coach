@@ -1,15 +1,10 @@
+import { getMessaging, getToken, isSupported } from 'firebase/messaging'
+import { app, vapidKey } from './firebase'
 import { store } from './store'
 import { K, type DayLog, type LocDay, type Profile, today, nowHM } from './model'
 import { currentLoc, reminderPlan, type Patterns } from './logic'
 import { streaksNow } from './live'
 
-export const VAPID_PUBLIC = 'BIF_ZHPM-jBxRqt2ii7dYbGiPJ_tSPGk2-p5vrdAGu4zjegbBHaOaEiX3N3rClwfolqBTjuaClEzyzoafeffQFE'
-
-function b64u(s: string) {
-  const p = '='.repeat((4 - (s.length % 4)) % 4)
-  const b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/'))
-  return Uint8Array.from(b, (c) => c.charCodeAt(0))
-}
 export function pushSupport() {
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent)
   const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone
@@ -25,17 +20,14 @@ export async function enablePush(): Promise<string> {
   await subscribeFresh(true)
   return 'ok'
 }
-const sameKey = (a: ArrayBuffer | null | undefined, b: Uint8Array) => { if (!a) return false; const x = new Uint8Array(a); return x.length === b.length && x.every((v, i) => v === b[i]) }
-/** Subscribe with the current VAPID key. An old subscription made with a rotated key is dropped and replaced. */
+/** Subscribe this device with Firebase Cloud Messaging. The token is what /api uses to push instantly. */
 async function subscribeFresh(force = false) {
+  if (!vapidKey) return
+  if (!(await isSupported())) return
   const reg = await navigator.serviceWorker.ready
-  const key = b64u(VAPID_PUBLIC)
-  let sub = await reg.pushManager.getSubscription()
-  if (sub && !sameKey(sub.options?.applicationServerKey, key)) { await sub.unsubscribe().catch(() => {}); sub = null }
-  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key as BufferSource })
-  const json = sub.toJSON()
-  const have = store.get<{ sub?: { endpoint?: string } }>(K.push(store.device))
-  if (force || have?.sub?.endpoint !== json.endpoint) await store.put(K.push(store.device), { sub: json, ua: navigator.userAgent.slice(0, 160), at: new Date().toISOString(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone })
+  const token = await getToken(getMessaging(app), { vapidKey, serviceWorkerRegistration: reg })
+  const have = store.get<{ token?: string }>(K.push(store.device))
+  if (force || have?.token !== token) await store.put(K.push(store.device), { token, ua: navigator.userAgent.slice(0, 160), at: new Date().toISOString(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone })
 }
 /** On startup: if notifications are already allowed, make sure this device has a live subscription for the current key. */
 export async function ensurePush() {
@@ -49,7 +41,7 @@ export async function disablePush() {
   localStorage.setItem('fc.push.off', '1')
   const reg = await navigator.serviceWorker.ready
   const sub = await reg.pushManager.getSubscription()
-  await sub?.unsubscribe()
+  await sub?.unsubscribe().catch(() => {})
   await store.put(K.push(store.device), null)
 }
 export async function localNotify(title: string, body: string, url: string, icon = 'icons/n-today.png') {

@@ -1,6 +1,8 @@
 # AGENTS.md — Fitness Coach
 
-This is the project guide for anyone (human or agent) continuing work on **Fitness Coach**. Read this file first, then `COACH_API.md` for the storage contract and coach CLI. Do not guess at storage keys, streak rules, deploy steps, or secret locations — they are specified here and in `COACH_API.md`.
+This is the project guide for anyone (human or agent) continuing work on **Fitness Coach**. Read this file first, then `docs/BACKEND.md` for Firebase, Vercel and the coach HTTP API, and `COACH_API.md` for command shapes. Do not guess at storage keys, streak rules, deploy steps, or secret locations.
+
+**Current backend:** Vercel project `fitness-coach` (root directory `app`, functions in `app/api/*`, production https://fitness-coach-steel-omega.vercel.app) and Firebase project `shining-sol-392312`. Identity is Firebase Auth (Google and email/password). Firestore is the database. The here.now notes below describe the previous design and the migration source. Do not deploy rules or the site until review. Local emulators use `--project demo-fitness-coach`, not the live project. The live Storage bucket is not created yet.
 
 ---
 

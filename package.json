@@ -1,0 +1,19 @@
+{
+  "name": "fitness-coach",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:api": "node --experimental-strip-types scripts/dev-api.mjs",
+    "rules": "node --experimental-strip-types scripts/rules.test.mjs",
+    "build": "npm --prefix app run build"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1171.0",
+    "firebase-admin": "^13.6.0"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "firebase": "^12.6.0",
+    "firebase-tools": "^14.26.0"
+  }
+}

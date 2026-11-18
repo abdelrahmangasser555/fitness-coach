@@ -40,6 +40,8 @@ export interface Profile {
   privacy?: { couple?: Privacy; family?: Privacy; group?: Privacy }
   /** Joined from an invite link with the short setup (name, sex, background only). */
   quick?: boolean
+  /** Partner code (FC-…). Set from the account; a legacy claim keeps the old one. */
+  code?: string
   createdAt: string
 }
 

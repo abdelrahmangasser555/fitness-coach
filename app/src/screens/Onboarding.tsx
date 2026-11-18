@@ -3,13 +3,13 @@ import { NameDisplay } from '@/components/coach-name'
 import { coachLabel } from '@/lib/utils'
 import { useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ArrowLeft, ArrowRight, Check, Copy, KeyRound, Sparkles, Minus, Plus } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Copy, Minus, Plus } from 'lucide-react'
 import { Button, Input, Label, Segmented } from '@/components/ui'
 import { Fx, type FxName } from '@/components/fx'
 import { Char, type CharName } from '@/components/char'
 import { AvatarPicker } from '@/components/avatar'
 import { store } from '@/lib/store'
-import { newSyncId, prettySyncId, validSyncId } from '@/lib/crypto'
+import { prettyShareCode } from '@/lib/crypto'
 import { DEFAULT_PROFILE, DOW, K, autoTargets, gymDays, gymWindow, type DayKind, type GymTime, type Profile } from '@/lib/model'
 import { enablePush, pushSupport } from '@/lib/push'
 import { cn } from '@/lib/utils'
@@ -28,7 +28,7 @@ const STEPS: { key: string; fx: FxName; char?: CharName; title: string; sub: str
   { key: 'coach', fx: 'app', title: 'Meet your coach', sub: 'Give your coach a name. Chat with them any time from Home.' },
   { key: 'remind', fx: 'photo', title: 'Gentle reminders', sub: 'Daily snap, meals and training. After a week they move to when you’re usually free at home.' },
   { key: 'together', fx: 'link', title: 'Train together', sub: 'Last step: join a group, add your partner’s code, or join your family. You can skip and do it from Home.' },
-  { key: 'done', char: 'celebrate', fx: 'app', title: 'You’re all set', sub: 'Keep your Sync ID safe. It’s your key on any device.' },
+  { key: 'done', char: 'celebrate', fx: 'app', title: 'You’re all set', sub: 'You’re signed in. Your partner code is how someone links with you.' },
 ]
 const FOCUS = ['Lower belly fat', 'Firmer muscle', 'Strength', 'Energy', 'Better sleep', 'Flexibility']
 
@@ -47,14 +47,11 @@ function Stepper({ value, onChange, min, max, step = 1, unit, big }: { value?: n
   )
 }
 
-export default function Onboarding({ sid, onSid, onDone }: Props) {
+export default function Onboarding({ onDone }: Props) {
   const existing = store.get<Profile>(K.profile)
   const [p, setP] = useState<Profile>(() => ({ ...DEFAULT_PROFILE(), ...(existing || {}) }))
-  const [step, setStep] = useState(sid ? 0 : -1)
+  const [step, setStep] = useState(0)
   const [dir, setDir] = useState(1)
-  const [joinMode, setJoinMode] = useState(false)
-  const [code, setCode] = useState('')
-  const [busy, setBusy] = useState(false)
   const [pushMsg, setPushMsg] = useState<string | null>(null)
   const [tg, setTg] = useState<'g' | 'p' | 'f'>('g')
   const set = (patch: Partial<Profile>) => setP((x) => ({ ...x, ...patch }))
@@ -64,62 +61,6 @@ export default function Onboarding({ sid, onSid, onDone }: Props) {
   const save = async (patch: Partial<Profile> = {}) => { const cur = store.get<Profile>(K.profile); const np = { ...p, ...patch, couple: cur?.couple ?? p.couple, family: cur?.family ?? p.family, groups: cur?.groups ?? p.groups }; setP(np); await store.put(K.profile, np) }
   const next = async () => { setDir(1); await save(); setStep((s) => Math.min(STEPS.length - 1, s + 1)) }
   const back = () => { setDir(-1); setStep((s) => Math.max(0, s - 1)) }
-
-  const start = async () => {
-    setBusy(true)
-    const id = newSyncId()
-    await onSid(id)
-    await store.put(K.profile, p)
-    setBusy(false); setStep(0)
-  }
-  const join = async () => {
-    if (!validSyncId(code)) { toast('That Sync ID doesn’t look right'); return }
-    setBusy(true)
-    await onSid(prettySyncId(code))
-    await store.sync()
-    setBusy(false)
-    const prof = store.get<Profile>(K.profile)
-    if (prof?.onboarded) onDone()
-    else { if (prof) setP({ ...DEFAULT_PROFILE(), ...prof }); setStep(0) }
-  }
-
-  if (step === -1) {
-    return (
-      <div className="relative flex min-h-dvh flex-col items-center justify-between overflow-hidden px-6 pb-[max(28px,env(safe-area-inset-bottom))] pt-[max(48px,env(safe-area-inset-top))]">
-        <div className="pointer-events-none absolute -top-40 left-1/2 h-[520px] w-[520px] -translate-x-1/2 rounded-full opacity-40 blur-3xl" style={{ background: 'radial-gradient(circle, var(--move) 0%, transparent 60%)' }} />
-        <div className="pointer-events-none absolute -bottom-48 -right-24 h-[420px] w-[420px] rounded-full opacity-25 blur-3xl" style={{ background: 'radial-gradient(circle, var(--train) 0%, transparent 60%)' }} />
-        <div />
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="relative flex flex-col items-center text-center">
-          <div className="relative">
-            <div className="flex items-end"><motion.div initial={{ scale: 0.6, opacity: 0, x: 20 }} animate={{ scale: 1, opacity: 1, x: 0 }} transition={{ type: 'spring', stiffness: 160, damping: 14 }}><Char name="wave" sex="male" size={180} /></motion.div><motion.div className="-ml-10" initial={{ scale: 0.6, opacity: 0, x: -20 }} animate={{ scale: 1, opacity: 1, x: 0 }} transition={{ delay: 0.12, type: 'spring', stiffness: 160, damping: 14 }}><Char name="wave" sex="female" size={170} /></motion.div></div>
-            <motion.div initial={{ scale: 0, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} transition={{ delay: 0.3, type: 'spring' }} className="absolute -right-8 top-4"><Fx name="app" size={58} /></motion.div>
-          </div>
-          <h1 className="mt-6 text-[34px] font-bold leading-tight tracking-tight">Fitness Coach</h1>
-          <p className="mt-2 max-w-xs text-[15px] text-muted-foreground">Your food, training and body progress, planned around your real, busy life.</p>
-          <div className="mt-6 flex gap-2">
-            {(['food', 'workout', 'progress', 'budget'] as FxName[]).map((n, i) => <motion.div key={n} initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.25 + i * 0.07 }}><Fx name={n} size={46} /></motion.div>)}
-          </div>
-        </motion.div>
-        <div className="relative w-full max-w-sm">
-          <AnimatePresence mode="wait">
-            {!joinMode ? (
-              <motion.div key="a" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-3">
-                <Button size="lg" variant="move" className="w-full" onClick={start} disabled={busy}><Sparkles size={18} /> Create my profile</Button>
-                <Button size="lg" variant="secondary" className="w-full" onClick={() => setJoinMode(true)}><KeyRound size={18} /> I have a Sync ID</Button>
-                <p className="px-4 text-center text-[12px] text-muted-foreground">No login. You get a private Sync ID; your data is encrypted with it.</p>
-              </motion.div>
-            ) : (
-              <motion.div key="b" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-3">
-                <Input autoFocus placeholder="FIT-XXXX-XXXX-XXXX" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="num text-center tracking-widest" />
-                <Button size="lg" className="w-full" onClick={join} disabled={busy}>{busy ? 'Loading your data…' : 'Load my profile'}</Button>
-                <Button size="md" variant="ghost" className="w-full" onClick={() => setJoinMode(false)}>Back</Button>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-      </div>
-    )
-  }
 
   const S = STEPS[step]
   const officeDays = Object.entries(p.weekPattern).filter(([, v]) => v === 'office').map(([k]) => +k)
@@ -175,7 +116,7 @@ export default function Onboarding({ sid, onSid, onDone }: Props) {
               <Label>Your coach’s name</Label>
               <div data-coach-name className="w-full"><NameDisplay value={p.coachName ?? ''} onChange={(v) => set({ coachName: v })} placeholder="Coach" /></div>
               <div className="mt-3 flex flex-wrap justify-center gap-1.5">{['Kemo', 'Salma', 'Captain', 'Zizo', 'Nour'].map((n) => <button key={n} onClick={() => set({ coachName: n })} className={cn('rounded-full px-3 py-1.5 text-[13px] font-semibold ring-1', p.coachName === n ? 'bg-[var(--move)] text-white ring-transparent' : 'bg-secondary ring-border')}>{n}</button>)}</div>
-              <p className="mt-3 max-w-[300px] text-[12.5px] text-muted-foreground">Talk to {coachLabel(p.coachName)} in English, Arabic or Franco. Replies come on the coach’s next check, usually within 15 minutes.</p>
+              <p className="mt-3 max-w-[300px] text-[12.5px] text-muted-foreground">Talk to {coachLabel(p.coachName)} in English, Arabic or Franco. Replies show up here as soon as your coach sends them.</p>
             </div>)}
             {S.key === 'goal' && (<>
               <div className="mt-2 flex flex-wrap gap-2">
@@ -243,11 +184,11 @@ export default function Onboarding({ sid, onSid, onDone }: Props) {
               {pushSupport().ios && !pushSupport().standalone && <p className="mt-2 px-1 text-[12px] text-muted-foreground">iPhone: install the app to your Home Screen first, then turn notifications on in More → Notifications.</p>}
             </>)}
             {S.key === 'done' && (<>
-              <div className="mt-2 rounded-3xl bg-card p-5 ring-1 ring-border">
-                <div className="text-[12px] font-medium uppercase tracking-wider text-muted-foreground">Your Sync ID</div>
-                <div className="num mt-1 text-[26px] font-bold tracking-wider">{sid}</div>
-                <Button size="sm" variant="secondary" className="mt-3" onClick={() => { navigator.clipboard?.writeText(sid || ''); toast('Sync ID copied') }}><Copy size={14} /> Copy</Button>
-                <p className="mt-3 text-[12.5px] text-muted-foreground">Enter it on another phone or laptop to load everything. Anyone with it can read your data, so keep it private.</p>
+              <div className="mt-2 rounded-3xl bg-card p-5 ring-1 ring-border" data-partner-code={prettyShareCode(store.accountCode || '')}>
+                <div className="text-[12px] font-medium uppercase tracking-wider text-muted-foreground">Your partner code</div>
+                <div className="num mt-1 text-[22px] font-bold tracking-wider">{store.accountCode ? prettyShareCode(store.accountCode) : '…'}</div>
+                <Button size="sm" variant="secondary" className="mt-3" onClick={() => { navigator.clipboard?.writeText(store.accountCode ? prettyShareCode(store.accountCode) : ''); toast('Partner code copied') }}><Copy size={14} /> Copy</Button>
+                <p className="mt-3 text-[12.5px] text-muted-foreground">Share this with your partner only. Sign in with the same account on another phone and everything is already there.</p>
               </div>
               <div className="mt-3 grid grid-cols-3 gap-2">
                 {[['Calories', targets.kcal, 'kcal', 'var(--move)'], ['Protein', targets.protein, 'g', 'var(--fuel)'], ['Gym', p.gymDaysPerWeek, '/wk', 'var(--train)']].map(([l, v, u, c]) => (

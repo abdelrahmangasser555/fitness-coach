@@ -1,24 +1,18 @@
 // Couples & family mode.
-// Nothing here ever shares a Sync ID. Each user has a one-way "partner code" (FC-XXXXX-XXXXX). Shared data lives in
-// separate encrypted spaces inside the same here.now "ops" collection:
-//   card:<code>    public card {name, sex, avatar, coachName}; readable by anyone who knows the code
-//   inbox:<code>   link requests addressed to this code
-//   circle:<secret> the shared space of a couple (secret = both codes) or a family (secret = FAM-… code)
-// In a circle every member writes ONE record, `share:<code>`, built only from the fields their privacy toggles allow,
-// so private data never leaves the device.
+// Nothing here ever shares a login. Each user has a one-way partner code (FC-XXXXX-XXXXX). Shared data lives in
+// Firestore: cards, inboxes, couples, families. Every member writes one `share:<code>` built only from the fields
+// their privacy toggles allow, and security rules reject anything those toggles turned off.
 import { useSyncExternalStore } from 'react'
-import { get as idbGet, set as idbSet } from 'idb-keyval'
 import { store } from './store'
-import { deriveSpace, encryptJson, decryptJson, encryptBytes, decryptBytes, shareCode, canonCode, prettyShareCode, validShareCode, validSyncId, newFamilyCode, validFamilyCode, prettyFamilyCode, findCode, type Keys } from './crypto'
+import { canonCode, prettyShareCode, validShareCode, validSyncId, shareCode, newFamilyCode, validFamilyCode, prettyFamilyCode, findCode } from './crypto'
 import { K, today, sumMacros, PRIVACY_DEFAULT, type BodyDay, type DayLog, type DayPlan, type LocDay, type Privacy, type Profile } from './model'
 import { autoTargets, calString, coupleAllowed, currentLoc, mealV, weekScore } from './logic'
 import { streaksNow } from './live'
 import { loadImage } from './hooks'
-import { get as idbGet2, set as idbSet2 } from 'idb-keyval'
+import { bindSpaceEmit, putSpace, putSpaceBytes, rescanSpace, scan, space, spaceBlobUrl, spaceSync as spaceSyncRaw, type Space } from './spaces'
 
-const BASE = './.herenow/data'
-type Rec = { id: string; data: { o: string; e: string }; createdAt: string }
-const recKey = (r: Rec) => `${r.createdAt}|${r.id}`
+export { putSpace, putSpaceBytes, rescanSpace, scan, space, spaceBlobUrl, type Space }
+export const spaceSync = spaceSyncRaw
 
 /** A high-resolution avatar stored as encrypted chunks in the `blobs` collection under the owner's card key (512 px). */
 export interface HdRef { chunks: string[]; w: number; h: number; src: string }
@@ -35,94 +29,25 @@ export interface Share {
 }
 export interface Req { from: string; name: string; sex?: 'male' | 'female'; type: 'couple'; at: string }
 
-// ---------------- encrypted shared spaces ----------------
-export type Space = { id: string; keys: Keys; entries: Record<string, { v: unknown; t: string }>; top: string }
-const spaces = new Map<string, Space>()
 let version = 0
-;(globalThis as unknown as { __fcSpaces: unknown }).__fcSpaces = spaces
 const listeners = new Set<() => void>()
 const emit = () => { version++; listeners.forEach((f) => f()) }
+bindSpaceEmit(emit)
 export const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f) } }
-
-export async function space(label: string, secret: string): Promise<Space> {
-  const id = `${label}:${canonCode(secret)}`
-  const have = spaces.get(id); if (have) return have
-  const keys = await deriveSpace(label, secret)
-  const saved = await idbGet<{ entries: Space['entries']; top: string }>(`sp:${keys.owner}`)
-  const sp: Space = { id, keys, entries: saved?.entries ?? {}, top: saved?.top ?? '' }
-  spaces.set(id, sp); return sp
-}
 export const val = <T,>(sp: Space | undefined, k: string) => (sp?.entries[k]?.v ?? undefined) as T | undefined
-
-let scanning: Promise<void> | null = null
-/** One pass over new "ops" records for every open space (full history for spaces opened for the first time). */
-/** Waits for any pass in flight first, so a space opened mid-pass still gets its own full read. */
-export async function scan(): Promise<void> {
-  while (scanning) await scanning
-  scanning = doScan().finally(() => { scanning = null })
-  return scanning
-}
-async function doScan() {
-  const list = [...spaces.values()]; if (!list.length) return
-  const minTop = list.reduce((a, s) => (s.top < a ? s.top : a), list[0].top)
-  const byOwner = new Map(list.map((s) => [s.keys.owner, s]))
-  const fresh: Rec[] = []; let cursor: string | null = null
-  outer: for (let page = 0; page < 400; page++) {
-    const res = await fetch(`${BASE}/ops?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, { cache: 'no-store' })
-    if (!res.ok) return
-    const data = (await res.json()) as { records: Rec[]; nextCursor: string | null }
-    for (const r of data.records) { if (minTop && recKey(r) <= minTop) break outer; fresh.push(r) }
-    if (!data.nextCursor) break; cursor = data.nextCursor
-  }
-  let newTop = minTop
-  for (const r of fresh.reverse()) {
-    const k = recKey(r); if (k > newTop) newTop = k
-    const sp = byOwner.get(r.data?.o); if (!sp || k <= sp.top) continue
-    try { const p = await decryptJson<{ k: string; v: unknown }>(sp.keys.key, r.data.e); const cur = sp.entries[p.k]; if (!cur || k > cur.t) sp.entries[p.k] = { v: p.v, t: k } } catch { /* ignore */ }
-  }
-  for (const sp of list) { if (newTop > sp.top) sp.top = newTop; await idbSet(`sp:${sp.keys.owner}`, { entries: sp.entries, top: sp.top }) }
-  emit()
-}
-export async function putSpace(sp: Space, k: string, v: unknown) {
-  const e = await encryptJson(sp.keys.key, { k, v, ts: Date.now(), d: store.device })
-  if (e.length > 15200) throw new Error('Shared snapshot too large')
-  const res = await fetch(`${BASE}/ops`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ o: sp.keys.owner, e }) })
-  if (!res.ok) throw new Error(`Couldn’t reach the server (${res.status})`)
-  const { record } = (await res.json()) as { record: Rec }
-  sp.entries[k] = { v, t: recKey(record) }
-  await idbSet(`sp:${sp.keys.owner}`, { entries: sp.entries, top: sp.top })
-  emit()
-}
-
-/** Upload bytes into the blobs collection, encrypted with a shared space's key (10.8 KB chunks, 4 in parallel). */
-export async function putSpaceBytes(sp: Space, bytes: Uint8Array, onProgress?: (p: number) => void): Promise<string[]> {
-  const CH = 10800; const n = Math.ceil(bytes.length / CH); const ids: string[] = new Array(n); let done = 0
-  const queue = Array.from({ length: n }, (_, i) => i)
-  const worker = async () => { while (queue.length) { const i = queue.shift()!
-    const e = await encryptBytes(sp.keys.key, bytes.subarray(i * CH, (i + 1) * CH)); let ok = false
-    for (let t = 0; t < 4 && !ok; t++) { const res = await fetch(`${BASE}/blobs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ o: sp.keys.owner, e }) })
-      if (res.ok) { ids[i] = ((await res.json()) as { record: Rec }).record.id; ok = true } else await new Promise((r) => setTimeout(r, 800 * (t + 1))) }
-    if (!ok) throw new Error('Upload failed, check your connection'); onProgress?.(++done / n) } }
-  await Promise.all([worker(), worker(), worker(), worker()]); return ids
-}
-const byteCache = new Map<string, string>()
-/** Download + decrypt chunks of a shared-space blob; returns an object URL (cached in memory and IndexedDB). */
-export async function spaceBlobUrl(sp: Space, chunks: string[], mime = 'image/jpeg'): Promise<string> {
-  const ck = chunks[0] + ':' + chunks.length; const hit = byteCache.get(ck); if (hit) return hit
-  let bytes = await idbGet2<Uint8Array>(`sb:${ck}`)
-  if (!bytes) {
-    const parts = await Promise.all(chunks.map(async (id) => { const res = await fetch(`${BASE}/blobs/${id}`); if (!res.ok) throw new Error('Media unavailable'); return decryptBytes(sp.keys.key, ((await res.json()) as { record: Rec }).record.data.e) }))
-    bytes = new Uint8Array(parts.reduce((a, p) => a + p.length, 0)); let o = 0; for (const p of parts) { bytes.set(p, o); o += p.length }
-    void idbSet2(`sb:${ck}`, bytes).catch(() => {})
-  }
-  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime })); byteCache.set(ck, url); return url
-}
 export async function cardSpace(code: string) { return space('card', code) }
 
 // ---------------- identity ----------------
 let myCode: string | null = null
 let codeFor: string | null = null
-export async function getMyCode() { if (!store.syncId) return null; if (codeFor !== store.syncId) { myCode = await shareCode(store.syncId); codeFor = store.syncId } return myCode }
+export async function getMyCode() {
+  if (!store.syncId) return null
+  const raw = store.accountCode || store.get<Profile>(K.profile)?.code
+  if (!raw) return null
+  const pretty = prettyShareCode(raw)
+  if (codeFor !== store.syncId || myCode !== pretty) { myCode = pretty; codeFor = store.syncId }
+  return myCode
+}
 const prof = () => store.get<Profile>(K.profile)
 const coupleSecret = (a: string, b: string) => 'COUPLE' + [canonCode(a), canonCode(b)].sort().join('')
 export function partnerCodeFrom(input: string): Promise<string | null> | string | null {
@@ -293,14 +218,12 @@ export function notFamilyHint(input: string): string {
   if (validSyncId(input)) return 'That’s a private Sync ID, not a family invite. Never share Sync IDs. Ask for the family link or its FAM-… code.'
   return 'Paste the family invite link or its code (FAM-XXXX-XXXX-XXXX).'
 }
-/** Read a shared space from scratch (forget what this device cached), e.g. a family/group that was just created elsewhere. */
-export async function rescanSpace(sp: Space) { sp.top = ''; await scan() }
 export const familyInviteLink = (code: string) => `${location.origin}${location.pathname}#/f/${prettyFamilyCode(code)}`
 /** Look a family up by code without joining it (invite preview). */
-export async function peekFamily(code: string): Promise<{ name: string; members: Share[] } | null> {
+export async function peekFamily(code: string): Promise<{ name: string; members: Share[]; size?: number } | null> {
   const sp = await space('circle', code); await scan(); if (!val(sp, 'meta')) await rescanSpace(sp)
-  const meta = val<{ name: string }>(sp, 'meta'); if (!meta) return null
-  return { name: meta.name, members: Object.entries(sp.entries).filter(([k, e]) => k.startsWith('share:') && e.v).map(([, e]) => e.v as Share) }
+  const meta = val<{ name: string; size?: number }>(sp, 'meta'); if (!meta) return null
+  return { name: meta.name, size: meta.size, members: Object.entries(sp.entries).filter(([k, e]) => k.startsWith('share:') && e.v).map(([, e]) => e.v as Share) }
 }
 export async function joinFamily(input: string): Promise<{ ok: boolean; msg: string }> {
   try {
@@ -338,7 +261,7 @@ export interface TogetherView {
 let cache: { v: number; sv: number; view: TogetherView } | null = null
 function compute(): TogetherView {
   const p = prof(); const code = codeFor === store.syncId ? myCode : null
-  const sp = (label: string, secret: string) => spaces.get(`${label}:${canonCode(secret)}`)
+  const sp = (label: string, secret: string) => spaceSync(label, secret)
   const inbox = code ? sp('inbox', code) : undefined
   const requests = Object.entries(inbox?.entries ?? {}).filter(([k, e]) => k.startsWith('req:') && e.v).map(([, e]) => e.v as Req).filter((r) => r.from !== p?.couple?.code || p?.couple?.status === 'pending')
   let couple: TogetherView['couple'] = null
@@ -359,6 +282,5 @@ const getSnap = () => { const sv = store.getVersion(); if (!cache || cache.v !==
 export function useTogether() { useSyncExternalStore(store.subscribe, store.getVersion); return useSyncExternalStore(subscribe, getSnap) }
 /** Kick off the code derivation so views can render it. */
 export function myCodeSync() { return codeFor === store.syncId ? myCode : null }
-export function spaceSync(label: string, secret: string) { return spaces.get(`${label}:${canonCode(secret)}`) }
 export const emitSpaces = () => emit()
 export async function warmCode() { await getMyCode(); emit() }

@@ -8,7 +8,6 @@ import { Button, Input, Label, Segmented, Sheet } from '@/components/ui'
 import { Char, charSrc } from '@/components/char'
 import { GroupPic, TierEmblem } from '@/components/groups'
 import { store } from '@/lib/store'
-import { newSyncId } from '@/lib/crypto'
 import { DEFAULT_PROFILE, K, type Profile } from '@/lib/model'
 import { joinFamily, peekFamily } from '@/lib/together'
 import { joinGroup, peekGroup, type GroupView } from '@/lib/groups'
@@ -32,7 +31,7 @@ type Peek = { name: string; count: number; g?: GroupView } | null | 'missing'
 function usePeek(inv: Invite): Peek {
   const [p, setP] = useState<Peek>(null)
   useEffect(() => { let live = true
-    ;(inv.t === 'g' ? peekGroup(inv.code).then((g) => (g ? { name: g.name, count: g.members.length, g } : 'missing' as const)) : peekFamily(inv.code).then((f) => (f ? { name: f.name, count: f.members.length } : 'missing' as const)))
+    ;(inv.t === 'g' ? peekGroup(inv.code).then((g) => (g ? { name: g.name, count: g.members.length || g.size || 0, g } : 'missing' as const)) : peekFamily(inv.code).then((f) => (f ? { name: f.name, count: f.members.length || f.size || 0 } : 'missing' as const)))
       .then((x) => live && setP(x)).catch(() => live && setP('missing'))
     return () => { live = false } }, [inv.code, inv.t])
   return p
@@ -64,7 +63,7 @@ export function InviteOnboarding({ inv, sid, onSid, onDone, onFull }: { inv: Inv
     if (!name.trim()) { setMsg('Add your name first'); return } if (!sex) { setMsg('Pick male or female'); return }
     setBusy(true); setMsg(null)
     try {
-      if (!sid) await onSid(newSyncId())
+      if (!sid) throw new Error('Sign in first')
       const cur = store.get<Profile>(K.profile)
       await store.put(K.profile, { ...DEFAULT_PROFILE(), ...(cur || {}), name: name.trim(), sex, athletic: ath.trim() || undefined, onboarded: true, quick: true })
       const r = await doJoin(inv)
@@ -82,8 +81,8 @@ export function InviteOnboarding({ inv, sid, onSid, onDone, onFull }: { inv: Inv
       {msg && <p className="mt-3 rounded-xl bg-secondary px-3 py-2 text-[12.5px]" data-quick-msg>{msg}</p>}
       <div className="mt-auto pt-5">
         <Button size="lg" variant="move" className="w-full" disabled={busy || peek === 'missing' || !peek} onClick={go2} data-quick-join>{busy ? 'Joining…' : <>Join {peek && peek !== 'missing' ? peek.name : ''} <ArrowRight size={18} /></>}</Button>
-        <p className="mt-2 text-center text-[11.5px] text-muted-foreground">You get a private Sync ID (Settings). Your coach fills in the rest of your plan later.</p>
-        <Button size="sm" variant="ghost" className="mt-1 w-full" onClick={onFull} data-quick-full>I already have a Sync ID / full setup</Button>
+        <p className="mt-2 text-center text-[11.5px] text-muted-foreground">Your coach fills in the rest of your plan later. You’re signed in on this device.</p>
+        <Button size="sm" variant="ghost" className="mt-1 w-full" onClick={onFull} data-quick-full>Do the full setup instead</Button>
       </div>
     </div>
   )

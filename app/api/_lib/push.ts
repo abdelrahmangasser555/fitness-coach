@@ -4,7 +4,9 @@ import { admin, db } from './admin.ts'
 export async function pushTo(uid: string, payload: { title: string; body: string; url?: string; icon?: string; tag?: string }) {
   if (uid.startsWith('legacy:')) return []
   const qs = await db.collection(`users/${uid}/devices`).get()
-  const tokens = qs.docs.map((d) => d.data().token).filter((t): t is string => !!t)
+  // The app stores devices like every other subcollection doc: `{ value: { token, ua, at, tz }, updatedAt }`.
+  // here.now-era rows hold an old Web Push `sub` instead and are skipped.
+  const tokens = qs.docs.map((d) => (d.data().value?.token ?? d.data().token) as string | undefined).filter((t): t is string => !!t)
   if (!tokens.length) return []
   try {
     const res = await admin.messaging().sendEachForMulticast({

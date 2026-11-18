@@ -8,7 +8,7 @@ export default async function handler(req: any, res: any) {
   const q = new URL(req.url || '', 'http://localhost').searchParams.get('secret')
   if (!secret || (header !== secret && q !== secret)) { res.status(401).json({ error: 'unauthorized' }); return }
   const users = await db.collection('users').get()
-  const sent = []
+  const sent: any[] = []
   for (const d of users.docs) {
     if (!d.data().profile?.reminders?.enabled) continue
     try {

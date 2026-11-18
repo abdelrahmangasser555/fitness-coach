@@ -124,11 +124,12 @@ export function Budget() {
 function Settings({ onRerunSetup, onSignOut }: Props) {
   useStoreVersion()
   const p = useProfile()
-  if (!p) return null
   const [theme, setTheme] = useState(getTheme())
   const [msg, setMsg] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
   const sub = useKey<unknown>(K.push(store.device))
+  // every hook above runs on each render; only then bail out while the profile is still loading
+  if (!p) return null
   const ps = pushSupport()
   const auto = autoTargets(p)
   const email = auth.currentUser?.email || ''

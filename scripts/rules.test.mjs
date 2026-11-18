@@ -26,6 +26,11 @@ await check('owner cannot change code or coachLastRun', async () => {
   await assertFails(updateDoc(doc(db, 'users/alice'), { code: 'FC-ZZZZZ-ZZZZZ' }))
   await assertFails(updateDoc(doc(db, 'users/alice'), { coachLastRun: { at: 'x', state: 'done' } }))
 })
+await check('clients cannot set or change the claimed here.now identity', async () => {
+  await assertFails(setDoc(doc(testEnv.authenticatedContext('dan').firestore(), 'users/dan'), { uid: 'dan', code: 'FC-DDDDD-DDDDD', legacyCode: 'FCAAAAAAAAAA' }))
+  await assertFails(updateDoc(doc(alice().firestore(), 'users/alice'), { legacyCode: 'FCBBBBBBBBBB' }))
+  await assertFails(updateDoc(doc(alice().firestore(), 'users/alice'), { legacySid: 'FIT-AAAA-BBBB-CCCC' }))
+})
 await check('days are private', async () => {
   await assertSucceeds(setDoc(doc(alice().firestore(), 'users/alice/days/2026-11-18'), { value: { meals: [] }, updatedAt: 't' }))
   await assertFails(getDoc(doc(bob().firestore(), 'users/alice/days/2026-11-18')))

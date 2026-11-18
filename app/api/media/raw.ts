@@ -1,8 +1,8 @@
 // Local stand-in for S3. Used when AWS credentials are not set. Production returns 404.
-import { checkLocalToken, getLocal, putLocal, useS3 } from '../_lib/media.ts'
+import { checkLocalToken, getLocal, putLocal, s3Enabled } from '../_lib/media.ts'
 
 export default async function handler(req: any, res: any) {
-  if (useS3()) { res.status(404).json({ error: 'not found' }); return }
+  if (s3Enabled()) { res.status(404).json({ error: 'not found' }); return }
   const url = new URL(req.url || '/', 'http://localhost')
   const key = String(req.query?.key || url.searchParams.get('key') || '')
   const op = String(req.query?.op || url.searchParams.get('op') || '')

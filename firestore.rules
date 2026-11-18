@@ -28,13 +28,19 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow read: if signedIn() && uid() == userId;
+      // legacyCode / legacySid / claimedFrom are set by the server when a here.now Sync ID is claimed.
+      // They unlock migrated photos, so a client can never set or change them.
       allow create: if signedIn() && uid() == userId
         && request.resource.data.uid == userId
-        && request.resource.data.code is string;
+        && request.resource.data.code is string
+        && !request.resource.data.keys().hasAny(['legacyCode', 'legacySid', 'claimedFrom']);
       allow update: if signedIn() && uid() == userId
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.code == resource.data.code
-        && request.resource.data.get('coachLastRun', null) == resource.data.get('coachLastRun', null);
+        && request.resource.data.get('coachLastRun', null) == resource.data.get('coachLastRun', null)
+        && request.resource.data.get('legacyCode', null) == resource.data.get('legacyCode', null)
+        && request.resource.data.get('legacySid', null) == resource.data.get('legacySid', null)
+        && request.resource.data.get('claimedFrom', null) == resource.data.get('claimedFrom', null);
       allow delete: if false;
 
       match /{col}/{docId} {

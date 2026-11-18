@@ -20,7 +20,7 @@ export function validKey(key: string) {
 const mem = new Map<string, { body: Buffer; type: string }>()
 const secret = () => process.env.MEDIA_SECRET || process.env.CRON_SECRET || 'dev-media'
 
-export function useS3() {
+export function s3Enabled() {
   return !!(process.env.S3_BUCKET && process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY && process.env.MEDIA_DRIVER !== 'memory')
 }
 
@@ -52,7 +52,7 @@ function localUrl(op: 'put' | 'get', key: string) {
 }
 
 export async function presignPut(key: string, contentType: string, contentLength: number) {
-  if (!useS3()) {
+  if (!s3Enabled()) {
     const { url, expires } = localUrl('put', key)
     return { url, headers: { 'content-type': contentType }, expires, key }
   }
@@ -75,9 +75,9 @@ function cloudFront() {
 export async function signGet(keys: string[]) {
   const out: Record<string, { url: string; expires: string }> = {}
   const expires = new Date(Date.now() + GET_TTL * 1000).toISOString()
-  const cf = useS3() ? cloudFront() : null
+  const cf = s3Enabled() ? cloudFront() : null
   for (const key of keys) {
-    if (!useS3()) { out[key] = { url: localUrl('get', key).url, expires }; continue }
+    if (!s3Enabled()) { out[key] = { url: localUrl('get', key).url, expires }; continue }
     if (!cf) {
       const url = await presignS3(s3(), new GetObjectCommand({ Bucket: bucket(), Key: key }), { expiresIn: GET_TTL })
       out[key] = { url, expires }
@@ -90,11 +90,11 @@ export async function signGet(keys: string[]) {
 }
 
 export async function putObject(key: string, body: Buffer, contentType = 'application/octet-stream') {
-  if (!useS3()) { mem.set(key, { body, type: contentType }); return }
+  if (!s3Enabled()) { mem.set(key, { body, type: contentType }); return }
   await s3().send(new PutObjectCommand({ Bucket: bucket(), Key: key, Body: body, ContentType: contentType }))
 }
 export async function getObject(key: string): Promise<Buffer | null> {
-  if (!useS3()) return mem.get(key)?.body ?? null
+  if (!s3Enabled()) return mem.get(key)?.body ?? null
   try {
     const res = await s3().send(new GetObjectCommand({ Bucket: bucket(), Key: key }))
     const bytes = await res.Body?.transformToByteArray()
@@ -107,14 +107,14 @@ export function getLocal(key: string) { return mem.get(key) ?? null }
 export async function deleteKeys(keys: string[]) {
   const list = [...new Set(keys.filter(Boolean))]
   if (!list.length) return 0
-  if (!useS3()) { let n = 0; for (const k of list) if (mem.delete(k)) n++; return n }
+  if (!s3Enabled()) { let n = 0; for (const k of list) if (mem.delete(k)) n++; return n }
   for (let i = 0; i < list.length; i += 1000) {
     await s3().send(new DeleteObjectsCommand({ Bucket: bucket(), Delete: { Objects: list.slice(i, i + 1000).map((Key) => ({ Key })) } }))
   }
   return list.length
 }
 export async function deletePrefix(prefix: string) {
-  if (!useS3()) {
+  if (!s3Enabled()) {
     const keys = [...mem.keys()].filter((k) => k.startsWith(prefix))
     return deleteKeys(keys)
   }

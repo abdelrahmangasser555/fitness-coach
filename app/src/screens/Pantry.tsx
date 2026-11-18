@@ -9,7 +9,7 @@ import { store } from '@/lib/store'
 import { saveImage, useKey, useStoreVersion } from '@/lib/hooks'
 import { go, toast, useToday } from '@/lib/app'
 import { K, addDays, fmtDate, uid } from '@/lib/model'
-import { SEEDS, UNITS, canMake, fmtAmt, isLow, isOut, seedOf, step, useItems, type Pantry, type PantryItem, type Unit, type Where } from '@/lib/pantry'
+import { SEEDS, UNITS, canMake, fmtAmt, isLow, isOut, seedOf, step, consumeItems, type Pantry, type PantryItem, type Unit, type Where } from '@/lib/pantry'
 import { cn } from '@/lib/utils'
 
 const IMG = import.meta.glob('../assets/pantry/*.webp', { eager: true, import: 'default' }) as Record<string, string>
@@ -91,7 +91,7 @@ export default function PantryScreen() {
               <div className="mt-0.5 text-[12px] text-muted-foreground">{r.kcal} kcal · {r.protein} g protein</div>
               <div className="mt-1 line-clamp-2 text-[12px] text-muted-foreground">{r.how}</div>
               <div className="mt-2 flex -space-x-2">{r.need.map(([id]) => <PantryImg key={id} it={{ seed: id, item: id }} size={28} className="h-7 w-7 rounded-full bg-popover" />)}</div>
-              {r.ok && <Button size="sm" variant="secondary" className="mt-2 w-full" onClick={async () => { const u = useItems(items, r.need); await setItems(u.items); toast(u.low.length ? `Taken off. Running low: ${u.low.join(', ')}` : 'Taken off the pantry') }}><Check size={14} />I made this</Button>}
+              {r.ok && <Button size="sm" variant="secondary" className="mt-2 w-full" onClick={async () => { const u = consumeItems(items, r.need); await setItems(u.items); toast(u.low.length ? `Taken off. Running low: ${u.low.join(', ')}` : 'Taken off the pantry') }}><Check size={14} />I made this</Button>}
             </Card>
           ))}
         </div>

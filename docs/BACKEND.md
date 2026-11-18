@@ -172,16 +172,33 @@ npx firebase deploy --only firestore:rules,firestore:indexes --project shining-s
 
 ## Migration
 
-On the coach machine (it has `~/.herenow/config.json` and the Sync IDs):
+Code: `app/api/_lib/herenow/` (`crypto.mjs` decrypts here.now records, `migrate.mjs` builds and applies the plan). CLI: `scripts/migrate-herenow-to-firebase.mjs`. Accounts come from `~/.fitness-coach/config.json` `sid` plus `users.json` (minus `ignore`), or `--sid FIT-…` (repeatable). The output never prints Sync IDs. The script only reads here.now.
 
 ```bash
-node scripts/migrate-herenow-to-firebase.mjs --dry-run
-node scripts/migrate-herenow-to-firebase.mjs --sid FIT-…
+npm run migrate:dry                                                    # read-only counts, writes nothing anywhere
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node --experimental-strip-types scripts/migrate-herenow-to-firebase.mjs   # emulator; media goes to /tmp/fc-migration-media
+node --experimental-strip-types scripts/migrate-herenow-to-firebase.mjs --write-production   # real Firestore + S3, only after review
+npm run test:migrate                                                   # emulator test with an encrypted here.now-shaped fixture
 ```
 
-Writes `legacy/{canonSyncId}` plus cards, couples, families and groups with `memberUids` of `legacy:…`. Does not delete here.now data. Re-running overwrites the same docs.
+Without `--dry-run` the script refuses to run unless the emulator is set or `--write-production` is passed.
 
-In the app, after the first sign-in, “I have an old Sync ID” calls `/api/account/claim`. The same uid can claim again. A different uid cannot take an ID that is already claimed.
+What it copies:
+
+- Per person: `legacy/{canonSyncId}` (profile, code) and every key under `legacy/{canonSyncId}/{col}/{id}`, using the same mapping as `users/{uid}`. Photos and thumbnails go to `users/legacy-<CODE>/media/…` in S3. Avatars go to `shared/cards/<CODE>/avatar/…`.
+- Cards and inbox requests.
+- Couples, families (shares, memories with photos to `shared/families/<F>/media/…`, family photo) and groups (meta, image, shares, roles). Kicked members are left out of `memberUids`, and admins are kept.
+- DM threads `threads/DM_{A}_{B}` (partner, family and group peers, and inbox senders): messages (text, kiss, nudge, media), reads, memories and drive entries. Chat images, videos and voice notes go to `shared/threads/<tid>/media/…` with a content type sniffed from the bytes (jpeg/png/webp, mp4/webm/quicktime, webm/ogg/m4a/mp3 audio).
+- People without a Sync ID get the stand-in uid `legacy:<CANONCODE>`.
+
+Idempotence:
+
+- Media is skipped when the S3 object already exists.
+- Messages, memories and other created docs are write-once, tracked in a ledger at `meta/migration/written/{sha}`. A re-run does not bring back something that was deleted after the migration.
+- Docs that already belong to a real uid are not overwritten. Member lists are merged as unions.
+- Claimed `legacy/` roots are skipped.
+
+Claim: after the first sign-in, “I have an old Sync ID” calls `/api/account/claim`. It copies `legacy/{sid}` into `users/{uid}` and sets `legacyCode` and `legacySid`, which clients cannot write. It then swaps `legacy:<CODE>` (and the older `legacy:<sid>`) for the real uid in cards, couples, families, groups and threads (members, owner, admins, kicked) and in shares, roles, messages, memories, reads and inbox requests. `media-access` lets that uid read `users/legacy-<CODE>/…`. If the script never ran for that Sync ID, the claim migrates it on demand from the public here.now data (turn this off with `HERENOW_ON_DEMAND=0`). The same uid can claim again. A different uid cannot take an ID that is already claimed.
 
 ## Known gaps
 
@@ -191,3 +208,7 @@ In the app, after the first sign-in, “I have an old Sync ID” calls `/api/acc
 - `compact` and `gc-blobs` are no-ops. Firestore does not have the old record cap.
 - The coach still files images to Google Drive. Folder ids live on `users/{uid}.drive`.
 - Voice notes and videos are stored for people. The coach API does not transcribe them.
+- The here.now data has records from owners with no known Sync ID, mostly test accounts. They are migrated only when someone claims that Sync ID (on demand).
+- An on-demand claim reads all of here.now's public data, and the endpoint has no rate limit. Large media copies may run into the Vercel function time limit, so for real people, run the script before they claim.
+- A family whose owner was never migrated keeps `ownerUid` null until the owner claims.
+- Old Web Push subscriptions are copied but not used. FCM tokens are read from `devices/{id}.value.token`; before this fix, push was never sent.

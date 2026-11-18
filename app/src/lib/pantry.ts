@@ -68,7 +68,8 @@ export function canMake(items: PantryItem[]) {
     .sort((a, b) => Number(b.ok) - Number(a.ok) || a.missing.length - b.missing.length)
 }
 /** Decrement items for one serving of a recipe (or a list of [seedId|itemId, amount]). Returns the new list and what ran low. */
-export function useItems(items: PantryItem[], uses: [string, number][], now = new Date().toISOString()) {
+/** Take the used amounts off the pantry. Not a React hook (it used to be named useItems). */
+export function consumeItems(items: PantryItem[], uses: [string, number][], now = new Date().toISOString()) {
   const next = items.map((x) => ({ ...x })); const low: string[] = []
   for (const [key, q0] of uses) {
     const it = next.find((x) => x.id === key) ?? next.find((x) => seedOf(x)?.id === key && (x.amount ?? 1) > 0); if (!it || it.amount == null) continue

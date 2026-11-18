@@ -21,11 +21,14 @@ export async function canAccess(uid: string, key: string, write: boolean) {
   if (!p) return false
   if (p.scope === 'user') {
     if (p.owner === uid) return true
-    // Photos copied from here.now live under users/legacy-<SID>/. Only the account that claimed that Sync ID may read them.
+    // Photos copied from here.now live under users/legacy-<CODE>/ (older runs: legacy-<SID>). Only the account
+    // that claimed it may read them. legacyCode/legacySid are set by /api/account/claim and clients cannot write them.
     if (!write && p.owner.startsWith('legacy-')) {
-      const me = await db.doc(`users/${uid}`).get()
-      const sid = String(me.data()?.legacySid || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^FIT/, '')
-      return !!sid && p.owner === `legacy-${sid}`
+      const me = (await db.doc(`users/${uid}`).get()).data() || {}
+      const tag = p.owner.slice(7)
+      const code = String(me.legacyCode || '')
+      const sid = String(me.legacySid || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^FIT/, '')
+      return (!!code && tag === code) || (!!sid && tag === sid)
     }
     return false
   }

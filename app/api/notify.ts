@@ -15,7 +15,7 @@ export default async function handler(req: any, res: any) {
     const title = String(body.title || 'Fitness Coach')
     const text = String(body.body || '')
     const url = String(body.url || '#/today')
-    const results = []
+    const results: any[] = []
     for (const id of others) results.push(...await pushTo(id, { title, body: text, url, tag: String(body.type || 'message') }))
     res.json({ pushed: results.filter((r) => r.ok).length, recipients: others.length })
   } catch (e) {

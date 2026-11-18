@@ -7,7 +7,7 @@ if (!g.__fcAdmin) {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT
   if (!emu && raw) {
     const sa = JSON.parse(raw) as { project_id: string; client_email: string; private_key: string }
-    admin.initializeApp({ credential: admin.credential.cert(sa), projectId: sa.project_id })
+    admin.initializeApp({ credential: admin.credential.cert({ projectId: sa.project_id, clientEmail: sa.client_email, privateKey: sa.private_key }), projectId: sa.project_id })
   } else {
     const projectId = process.env.FIREBASE_PROJECT_ID || process.env.GCLOUD_PROJECT || (emu ? 'demo-fitness-coach' : 'shining-sol-392312')
     admin.initializeApp({ projectId })
@@ -29,7 +29,7 @@ export async function readBody(req: { body?: unknown; [k: string]: unknown }): P
   if (req.body && typeof req.body === 'object') return req.body as Record<string, unknown>
   if (typeof req.body === 'string' && req.body) return JSON.parse(req.body)
   const chunks: Buffer[] = []
-  for await (const c of req as AsyncIterable<Buffer>) chunks.push(Buffer.from(c))
+  for await (const c of req as unknown as AsyncIterable<Buffer>) chunks.push(Buffer.from(c))
   const raw = Buffer.concat(chunks).toString('utf8')
   return raw ? JSON.parse(raw) : {}
 }

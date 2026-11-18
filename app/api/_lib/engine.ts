@@ -74,7 +74,7 @@ async function togetherOf(S: Bag) {
   const code = S.code
   const inbox = await db.collection(`inboxes/${canon(code)}/requests`).get().catch(() => null)
   const requests = (inbox?.docs || []).map((d) => d.data()).filter((r) => r.from !== p.couple?.code).map((r) => ({ name: r.name, sex: r.sex ?? null, at: r.at }))
-  let couple = null
+  let couple: any = null
   if (p.couple?.code) {
     const id = coupleId(code, p.couple.code)
     const list = await sharesOf('couples', id).catch(() => [])
@@ -82,13 +82,13 @@ async function togetherOf(S: Bag) {
     const theirs = list.find((s) => canon(s.code || '') === canon(p.couple.code))
     couple = { status: theirs?.deleted ? 'left' : p.couple.status === 'active' || (theirs && !theirs.deleted) ? 'active' : 'pending', name: theirs?.name ?? p.couple.name ?? null, sex: p.couple.sex ?? null, since: p.couple.since, iShare: !!(mine && !mine.deleted), partner: slim(theirs) ?? null }
   }
-  let family = null
+  let family: any = null
   if (p.family?.code) {
     const fam = await db.doc(`families/${canon(p.family.code)}`).get()
     const list = await sharesOf('families', canon(p.family.code)).catch(() => [])
     family = { name: fam.data()?.name ?? p.family.name ?? 'Family', owner: !!p.family.owner, iShare: list.some((s) => canon(s.code || '') === canon(code) && !s.deleted), members: list.filter((s) => canon(s.code || '') !== canon(code) && !s.deleted).map(slim) }
   }
-  const groups = []
+  const groups: any[] = []
   for (const g of p.groups || []) {
     const id = canon(g.code)
     const meta = (await db.doc(`groups/${id}`).get()).data() || {}
@@ -259,7 +259,7 @@ export async function dispatch(cmd: string, bag: Bag | null, args: string[], fla
       const S = need(); const text = args[0]; if (!text) throw new Error('chat-reply "<text>"')
       const mood = flag(flags, 'mood', 'happy'); const quiet = bool(flags, 'quiet'); const at = new Date().toISOString()
       const id = Date.now().toString(36).padStart(9, '0') + '-c' + uid().slice(0, 4)
-      const react = flag(flags, 'react'); let reacted = null
+      const react = flag(flags, 'react'); let reacted: any = null
       if (react) { const pend = chatPending(S); const m = pend[pend.length - 1] || chatMsgs(S).filter((x) => x.from === 'me').pop(); if (m) { await reactTo(S, m, react, true); reacted = { msg: m.id, r: react } } }
       await putKey(S, `cmsg:${id}`, { id, from: 'coach', text, at, kind: 'text', mood }); await putKey(S, 'coach:chat', { answered: at })
       await db.doc(S.path).set({ signal: { ...(S.root.signal || {}), chat: 0, open: true, at } }, { merge: true })
@@ -288,9 +288,9 @@ export async function dispatch(cmd: string, bag: Bag | null, args: string[], fla
     case 'plan': { const S = need(); const p = readJson(args[1]); p.date = args[0]; p.by = 'coach'; p.updatedAt = new Date().toISOString(); return { id: await putKey(S, `plan:${args[0]}`, p) } }
     case 'profile-patch': { const S = need(); const p = { ...((val(S, 'profile') as any) || {}), ...readJson(args[0]) }; return { id: await putKey(S, 'profile', p) } }
     case 'summary': {
-      const S = need(); const date = flag(flags, 'date', today()); const p = val(S, 'profile') as any; const day = (val(S, `day:${date}`) as any) || { meals: [], workouts: [] }
+      const S = need(); const date = flag(flags, 'date', today()) as string; const p = val(S, 'profile') as any; const day = (val(S, `day:${date}`) as any) || { meals: [], workouts: [] }
       const sum = (day.meals || []).reduce((a: any, m: any) => ({ kcal: a.kcal + (m.kcal || 0), protein: a.protein + (m.protein || 0) }), { kcal: 0, protein: 0 })
-      const loc = val(S, `loc:${date}`) as any; const pats = (val(S, 'patterns') as any) || L.computePatterns(Object.keys(S.state).filter((k) => k.startsWith('loc:') && S.state[k].v).map((k) => S.state[k].v), p || {}, today())
+      const loc = val(S, `loc:${date}`) as any; const pats = (val(S, 'patterns') as any) || L.computePatterns(Object.keys(S.state).filter((k) => k.startsWith('loc:') && S.state[k].v).map((k) => S.state[k].v as any), p || {}, today())
       const together = togetherBrief(await togetherOf(S))
       return { date, profile: p, day, eaten: sum, plan: val(S, `plan:${date}`) || null, pantry: val(S, 'pantry') || null, body: val(S, `body:${date}`) || null, scans: val(S, 'scans') || [], expenses: val(S, `exp:${date.slice(0, 7)}`) || [], location: { now: L.currentLoc(loc)?.state ?? null, events: loc?.events ?? [] }, patterns: { ready: pats.ready, observedDays: pats.observedDays, needed: pats.needed, today: pats.ready ? pats.weekdays?.[L.dow(date)] : null }, streaks: brief(streaksOf(S, date)), unverified: unverifiedOf(S).map((x) => ({ id: x.id, type: x.type, date: x.date })), reminders: L.applyTiming(L.habitPlan(L.reminderPlan(p?.reminders || { photo: '08:00', workout: '15:30', meals: [] }, val(S, 'patterns') as any, date), val(S, 'coach:habits') as any), val(S, 'coach:timing') as any, date), training: { active: val(S, 'train:active') ?? null, customExercises: ((val(S, 'ex:custom') as any[]) || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind })), sessions: sessionsOf(S, 7).map((x) => ({ id: x.id, date: x.date, place: x.place, title: x.title, minutes: x.minutes, status: x.endedAt ? T.sessionV(x) : 'active', ...T.sessionStats(x) })) }, together, pendingChat: chatPending(S).length, lastRun: val(S, 'coach:lastRun') ?? null }
     }
@@ -316,7 +316,7 @@ export async function dispatch(cmd: string, bag: Bag | null, args: string[], fla
       await putKey(S, f.key, v); return { ok: true, type: f.type, date: f.date, id: args[0], verified: ok }
     }
     case 'location-log': {
-      const S = need(); const n = +(args[0] || 7); const res = []
+      const S = need(); const n = +(args[0] || 7); const res: any[] = []
       for (let i = n - 1; i >= 0; i--) { const d = L.addDays(today(), -i); const ld = val(S, `loc:${d}`) as any; if (!ld) continue
         res.push({ date: d, weekday: L.dow(d), observed: L.observed(ld), events: (ld.events || []).map((e: any) => ({ state: e.state, at: e.at, local: L.hm(L.minOfDay(e.at)), auto: !!e.auto })) }) }
       return { days: res }
@@ -354,7 +354,7 @@ export async function dispatch(cmd: string, bag: Bag | null, args: string[], fla
     }
     case 'pantry-use': {
       const S = need(); const pa = (val(S, 'pantry') as any) || { fridge: [], mum: [] }; const rid = flag(flags, 'recipe'); const uses = rid ? P.RECIPES.find((r) => r.id === rid)?.need : readJson(args[0])
-      if (!uses) throw new Error('unknown recipe'); const r = P.useItems(pa.fridge, uses)
+      if (!uses) throw new Error('unknown recipe'); const r = P.consumeItems(pa.fridge, uses)
       return { record: await putKey(S, 'pantry', { ...pa, fridge: r.items }), low: r.low }
     }
     case 'pantry-set': {
@@ -441,7 +441,7 @@ async function tick(flags: Flags, mark?: string[]) {
   try {
     const qs = await db.collection('users').where('signal.open', '==', true).get()
     if (qs.empty) return { work: false }
-    const users = []
+    const users: any[] = []
     const now = Date.now()
     for (const d of qs.docs) {
       const data = d.data()

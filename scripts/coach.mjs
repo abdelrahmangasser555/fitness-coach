@@ -40,7 +40,7 @@ for (let i = 1; i < argv.length; i++) {
   } else args.push(a)
 }
 const NO_USER = ['tick', 'users-scan', 'pending-deletions', 'deletion-done']
-const sid = flags.sid || process.env.FC_SID || (NO_USER.includes(cmd) || (cmd === 'exercises' && !flags.user) ? undefined : cfg.sid)
+const sid = flags.sid || process.env.FC_SID || (NO_USER.includes(cmd) || flags.user ? undefined : cfg.sid)
 if (cmd === 'import-image' && args[0] && !args[0].startsWith('@')) args[0] = fs.readFileSync(args[0]).toString('base64')
 for (let i = 0; i < args.length; i++) if (args[i].startsWith('@')) args[i] = fs.readFileSync(args[i].slice(1), 'utf8')
 

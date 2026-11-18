@@ -21,6 +21,11 @@ import { StreakPanel, MilestoneCelebration } from '@/components/streaks'
 import { LocationCard } from '@/components/location'
 import { nowLoc, useStreaks } from '@/lib/live'
 import { useTogether, shareCore, ALL_ON } from '@/lib/together'
+import { MeAvatar } from '@/components/peer-avatar'
+import { Mascot } from '@/components/mascot'
+import { useTodayWorkout } from '@/components/training'
+import { useCoachUnread, coachMood } from '@/lib/coachchat'
+import { useCoachEta } from '@/screens/Talk'
 import { CoupleBoard, HeadToHead, FamilyWheel, MemberCard, RequestBanner, SharedDetails } from '@/components/together'
 
 export default function Today() {
@@ -37,6 +42,8 @@ export default function Today() {
   const streaks = useStreaks(p)
   const tv = useTogether()
   const [sel, setSel] = useState<string | null>(null)
+  const tw = useTodayWorkout()
+  const coachUnread = useCoachUnread(); const eta = useCoachEta()
   const member = tv.family?.members.find((m) => m.code === sel && m.code !== tv.code)
   const partner = tv.couple?.status === 'active' ? tv.couple.partner : undefined
   const meShare = shareCore(p, tv.code ?? '', ALL_ON)
@@ -69,7 +76,7 @@ export default function Today() {
         <HeadToHead me={meShare} partner={partner} />
       </>) : (<>
       <div className="flex items-center gap-3 pt-1">
-          <button onClick={() => go('settings')} aria-label="Profile"><Avatar id={p.avatar} sex={p.sex} size={52} ring="var(--gold)" /></button>
+          <MeAvatar id={p.avatar} sex={p.sex} size={52} ring="var(--gold)" onClick={() => go(coachUnread ? 'talk' : 'settings')} />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2"><span className="truncate text-[12.5px] font-medium uppercase tracking-wide text-muted-foreground">{fmtDate(date, { weekday: 'short', day: 'numeric', month: 'short' })}</span><CoachTimer /></div>
             <h1 className="truncate text-[27px] font-bold leading-tight tracking-tight">{greet}{p.name ? `, ${p.name.split(' ')[0]}` : ''}</h1>
@@ -95,6 +102,12 @@ export default function Today() {
         </motion.button>
       </div>
 
+      <motion.button whileTap={{ scale: 0.97 }} onClick={() => go('talk')} data-action="talk-coach" className="relative mt-2.5 flex w-full items-center gap-3 overflow-hidden rounded-[24px] bg-gradient-to-r from-[#2bb59a]/25 via-card to-card p-2.5 pr-3 text-left ring-1 ring-[#2bb59a]/40">
+        <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#5fe0c0] to-[#2bb59a]"><Mascot mood={coachUnread ? coachMood() : 'happy'} size={52} className="mt-1.5" /></span>
+        <span className="min-w-0 flex-1"><span className="block text-[16px] font-extrabold leading-tight">Talk to {coachLabel(p.coachName)}</span><span className="block truncate text-[12px] text-muted-foreground">{coachUnread ? `${coachUnread} new message${coachUnread > 1 ? 's' : ''} for you` : `Available within ${eta} min · English, عربي or Franco`}</span></span>
+        {coachUnread > 0 ? <span className="num rounded-full bg-[var(--move)] px-2 py-0.5 text-[12px] font-extrabold text-white">{coachUnread}</span> : <ChevronRight size={18} className="text-muted-foreground" />}
+      </motion.button>
+
       <LocationCard p={p} date={date} isGymDay={isGymDay} />
       {partner && <StreakPanel s={streaks} />}
       {partner && <div className="mt-3"><SharedDetails s={partner} /></div>}
@@ -106,12 +119,12 @@ export default function Today() {
           <Rings size={150} stroke={16} rings={[
             { value: eaten.kcal, max: tKcal, from: 'var(--move)', to: 'var(--move-2)' },
             { value: eaten.protein, max: tProt, from: 'var(--fuel)', to: 'var(--fuel-2)' },
-            { value: trainMin, max: session.minutes || 20, from: 'var(--train)', to: 'var(--train-2)' },
+            { value: trainMin, max: tw.workout.minutes || 20, from: 'var(--train)', to: 'var(--train-2)' },
           ]} />
           <div className="min-w-0 flex-1 space-y-3">
             <RingStat label="Fuel" color="var(--move)" v={eaten.kcal} t={tKcal} unit="kcal" />
             <RingStat label="Protein" color="var(--fuel)" v={eaten.protein} t={tProt} unit="g" />
-            <RingStat label="Train" color="var(--train)" v={trainMin} t={session.minutes || 20} unit="min" />
+            <RingStat label="Train" color="var(--train)" v={trainMin} t={tw.workout.minutes || 20} unit="min" />
           </div>
         </div>
         {pending > 0 && <div className="mt-3 flex items-center gap-2 rounded-xl bg-secondary px-3 py-2 text-[12.5px]"><VBadge state="pending" compact /><span className="text-muted-foreground">{pending} meal{pending > 1 ? 's' : ''} waiting for your coach to verify</span></div>}
@@ -143,15 +156,15 @@ export default function Today() {
         </Card>
       )}
 
-      <SectionTitle sub={isGymDay ? `Gym day · ${gymWindow(p)}` : 'Quick session day'} action={<button onClick={() => setShowAlt(!showAlt)} className="flex items-center gap-1 text-[13px] font-medium text-[var(--train)]"><Repeat size={14} /> Swap</button>}>Today’s workout</SectionTitle>
-      <Card onClick={() => openSheet({ kind: 'train' })} className="relative overflow-hidden">
+      <SectionTitle sub={tw.gymDay && tw.gymAllowed ? `Gym day · ${gymWindow(p)}` : tw.why} action={<button onClick={() => openSheet({ kind: 'train', today: true })} className="flex items-center gap-1 text-[13px] font-medium text-[var(--train)]" data-swap-open><Repeat size={14} /> Swap</button>}>Today’s workout</SectionTitle>
+      <Card onClick={() => openSheet({ kind: 'train', today: true })} className="relative overflow-hidden" data-today-card={tw.workout.id}>
         <div className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full opacity-25 blur-2xl" style={{ background: 'var(--train)' }} />
         <div className="relative flex items-center gap-3">
-          <Char name={session.kind === 'gym' ? 'lift' : 'office'} size={88} still />
+          <Fx name={tw.workout.icon as FxName} size={84} />
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap gap-1.5"><Chip tone="train">{session.kind === 'gym' ? 'Gym' : session.kind === 'office' ? 'Office' : session.kind === 'home' ? 'Home' : 'Recovery'}</Chip><Chip>{session.minutes} min</Chip><Chip>~{session.kcal} kcal</Chip></div>
-            <div className="mt-1.5 text-[18px] font-bold leading-tight">{session.title}</div>
-            <div className="text-[13px] text-muted-foreground">{session.subtitle}</div>
+            <div className="flex flex-wrap gap-1.5"><Chip tone="train">{tw.workout.place === 'gym' ? 'Gym' : loc === 'office' ? 'Office' : 'Home'}</Chip><Chip>{tw.workout.minutes} min</Chip><Chip>~{tw.workout.kcal} kcal</Chip></div>
+            <div className="mt-1.5 text-[20px] font-extrabold leading-tight" data-today-card-title>{tw.workout.title}</div>
+            <div className="text-[13px] text-muted-foreground">{tw.where === 'out' ? 'Best when you get home · tap to start' : tw.workout.sub}</div>
           </div>
           <ChevronRight className="text-muted-foreground" />
         </div>

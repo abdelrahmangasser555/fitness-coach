@@ -217,14 +217,19 @@ Grok Bot routines on the box drive `node /workspace/fitness-coach/scripts/coach.
 
 Schedule: `*/15 * * * *`. Several bots may run it; it is safe.
 
+Delivery timing (be honest about it): the app checks shared spaces every ~30 s while open (every 4 s on an open chat page), so kisses, nudges, messages and the training ring arrive in seconds in-app. When the app is closed, a push goes out on the next `tick` (up to 15 min) and only if the recipient opened the app once since round 3 (registration) and allowed notifications. Coach replies come on the next tick that the routine handles (≤15 min); a faster reply needs a faster routine schedule.
+
 1. `node scripts/coach.mjs tick` → one JSON line. `{"work":false}` = stop immediately (reminders were already sent mechanically). Users handled < 10 min ago are skipped (`~/.fitness-coach/tick.json` + shared `coach:lastRun`).
 2. For each `users[].u`: `pending --user <u>` → Drive filing (`export-blob` → upload → `mark-drive`); `unverified --user <u>` → review photos:
    - meal: `verify <mealId> '{…numbers, coachNote}'`; photo doesn't match → `{"verified":false,"reason":…}`; not food at all (selfie) → `remove-photo <mealId> --reason …` (then delete the Drive copy it lists).
    - session: `verify session:<id>` (snap or believable justification), else reject with a reason.
    - snap: `verify snap:<date>`.
    - optional `tip --user <u> "<text>"` when there's something genuinely useful; `together --user <u>` for partner/family context; write in the user's `coachName` voice.
+   - `chat` > 0: `chat --user <u>` → answer with `chat-reply --user <u> "<text>" --mood <m>` in the user's language (`lang`), in their coach's name/voice.
+   - `media` > 0: `chat-media --user <u>` → `export-chat-media` → upload to `target` → `mark-chat-media`.
+   - `newUsers` in the tick output, or `pending`/`chat-media` giving `folderId: null`: `drive-folders --user <u>`, create the folders, `drive-set`.
 3. `tick --mark <u>` for each user handled.
-4. `pending-deletions` (read-only) and, when there are requests, `--purge` → Drive trash → `deletion-done`.
+4. `pending-deletions` (read-only). Purge only when the owner confirms (see the current status section).
 
 ### Daily plan: `fitness-coach-daily-plan`
 
@@ -485,3 +490,19 @@ Visual regression is manual: compare new files in `screenshots/` with the ones a
 1. Gasser's real profile has no `sex` yet; he sets it in More → Couples & family (or Settings → Edit) before linking. Nobody touched his account during testing.
 2. Couples Today not checked on a real phone, with more than two devices, or after unlink + relink.
 3. Real push delivery after the VAPID rotation is unverified (Playwright Chrome refuses push registration); signing with the new keys was checked offline.
+
+## Round 3 status (18 Nov 2026)
+
+Shipped:
+* **HD partner photos**: 512 px avatar published as encrypted blob chunks (`card.avatarHd` / `share.avatarHd`), fallback thumbnail 96 px. Own photo is still `profile.avatar` (blob, kind profile) filed to Drive `Profile/`.
+* **Person drawer** (tap a partner/family avatar on Today, a member card, or the partner row in Together): stats, training/location chips, **Chat**, **Send a kiss** (couple only, heart burst on their screen), **Nudge to snap**.
+* **Chat** (`#/dm?c=<code>`): text, photos, videos (compressed), voice notes (tap to record or hold and release), Seen/Sent, kiss/nudge rows. Full-screen without the bottom nav, header = back · avatar+name pill · menu panel (Media & files, Memories, Profile, kiss, nudge). Composer follows the visual viewport (`interactive-widget=resizes-content`).
+* **Memories** (`#/memories?s=dm:<code>|fam`): dated photos and stories per pair or per family, month timeline and "On this day".
+* **Live training ring** with a timer on the partner's avatar (Today couple board, family wheel, drawer).
+* **Talk to coach** (`#/talk`, More, Home quick action): chat with the mascot (7 moods, `app/src/assets/coach/`), "Available within N min" from the coach timer, "will respond within N minutes" after sending, badge with the mascot and count on the user's avatar (also in couple/family mode). Coach name and target weight in onboarding and Edit profile.
+* **Today's workout** opens the planned workout (e.g. Leg day / Pull day) with Start + Swap. Swap rules: home = gym + home workouts; office = home/indoor only; out = "best when you get home" notice, training still usable. Gym place locked away from home.
+* **tick**: registrations (`fc-hello`), chat work, media filing work, partner/family pushes; fixed: coach's own `profile-patch` was reported as a user profile change.
+
+Not verified on a real phone: push delivery for kiss/nudge/messages, keyboard behaviour on iOS Safari, video re-encode on iOS (MediaRecorder + canvas), voice notes in iOS Safari (MP4/AAC). The coach cannot listen to voice notes or watch videos, so coach chat is text + photos only.
+
+New files: `app/src/lib/{peers,coachchat,media,today-workout}.ts`, `app/src/components/{chat,person-sheet,peer-avatar,peer-live,mascot}.tsx`, `app/src/screens/{Chat,Talk,Memories}.tsx`, mascot art in `app/src/assets/coach/` (sources + `cut.py` in `design-assets/coach/`), tests `scripts/verify_round3.py` (throwaway couple Omar + Mariam).

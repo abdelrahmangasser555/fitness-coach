@@ -1,5 +1,10 @@
 // Training mode building blocks: exercise art, tutorial video sheet, and the Start training place/workout picker.
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+import { useStoreVersion } from '@/lib/hooks'
+import { nowLoc } from '@/lib/live'
+import { todayWorkout, swapKey } from '@/lib/today-workout'
+import type { DayPlan, Loc } from '@/lib/model'
+import type { TrainingSession } from '@/lib/training'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ChevronLeft, ExternalLink, Clock, Flame, Share2 } from 'lucide-react'
 import { Sheet, Chip, Button, Input } from './ui'
@@ -59,13 +64,52 @@ export function VideoSheet({ ex, onClose }: { ex: Exercise | null; onClose: () =
 }
 
 /** Start training: pick a place, then a workout made for it. Starts locked training mode straight away (no photo needed first). */
-export function StartTrainingSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function useTodayWorkout() {
+  useStoreVersion()
+  const p = useKey<Profile>(K.profile); const d = today(); const loc = nowLoc(d) as Loc | undefined
+  const plan = useKey<DayPlan>(K.plan(d)); const tpls = useKey<WorkoutTemplate[]>(TK.templates) ?? []
+  const sessions = store.keysWithPrefix('session:').map((k) => store.get<TrainingSession>(k)!).filter((x) => x?.endedAt)
+  const [swap, setSwapS] = useState<string | null>(() => localStorage.getItem(swapKey(d)))
+  const setSwap = (id: string | null) => { if (id) localStorage.setItem(swapKey(d), id); else localStorage.removeItem(swapKey(d)); setSwapS(id) }
+  return { ...todayWorkout(p!, d, loc, plan, sessions, tpls, swap), setSwap, swapped: !!swap }
+}
+
+/** Today's planned workout (opened from Today's workout card): start straight away or swap within the place rules. */
+function TodayView({ onStart, busy }: { onStart: (w: Workout, tpl?: string) => void; busy: boolean }) {
+  const t = useTodayWorkout(); const custom = useCustomEx(); const [swapping, setSwapping] = useState(false)
+  const w = t.workout; const exs = w.items.map((x) => exById(x, custom)).filter(Boolean) as Exercise[]
+  const groups: [string, Workout[]][] = [['At the gym', t.options.filter((o) => o.place === 'gym')], ['Home & indoor', t.options.filter((o) => o.place === 'inside')]]
+  return (
+    <div className="pb-3" data-today-workout={w.id}>
+      {t.notice && <div data-place-notice={t.where} className="mb-3 flex items-start gap-2 rounded-2xl bg-secondary/70 px-3 py-2.5 text-[12.5px] text-muted-foreground"><Fx name={t.where === 'out' ? 'out' : t.where === 'office' ? 'office' : 'home'} size={26} /><span>{t.notice}</span></div>}
+      <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-br from-[var(--train)]/30 to-card p-4 ring-1 ring-[var(--train)]/40">
+        <div className="flex items-center gap-3"><Fx name={w.icon as FxName} size={76} /><div className="min-w-0"><div className="text-[12px] font-semibold uppercase tracking-wide text-[var(--train)]">{t.why}</div><div className="text-[24px] font-extrabold leading-tight" data-today-title>{w.title}</div><div className="text-[12.5px] text-muted-foreground">{w.sub}</div></div></div>
+        <div className="mt-2 flex flex-wrap gap-1.5"><Chip tone="train">{w.place === 'gym' ? 'At the gym' : 'Inside'}</Chip><Chip><Clock size={10} />{w.minutes} min</Chip><Chip tone="move"><Flame size={10} />~{w.kcal} kcal</Chip></div>
+        {exs.length > 0 && <div className="mt-3 space-y-1.5">{exs.map((e) => <div key={e.id} className="flex items-center gap-2 rounded-2xl bg-background/50 px-2 py-1.5"><ExArt id={e.id} size={38} className="drop-shadow-none" /><span className="min-w-0 flex-1 truncate text-[14px] font-semibold">{e.name}</span><span className="num text-[12px] text-muted-foreground">{e.sets}×{e.reps ?? (e.sec ? e.sec + 's' : e.min ? e.min + 'm' : '')}</span></div>)}</div>}
+        <Button variant="train" size="lg" className="mt-4 w-full" disabled={busy} onClick={() => onStart(w, w.id.startsWith('tpl:') ? w.id.slice(4) : undefined)} data-today-start>Start {w.title}</Button>
+      </div>
+      <button onClick={() => setSwapping(!swapping)} data-today-swap className="mt-3 w-full rounded-2xl bg-secondary py-2.5 text-[14px] font-semibold">{swapping ? 'Hide other workouts' : 'Swap workout'}</button>
+      {t.swapped && <button onClick={() => t.setSwap(null)} className="mt-2 w-full text-center text-[12px] text-muted-foreground underline">Back to the planned workout</button>}
+      {swapping && groups.map(([label, list]) => list.length > 0 && (
+        <div key={label} className="mt-3" data-swap-group={label}>
+          <div className="mb-2 px-1 text-[12.5px] font-semibold text-muted-foreground">{label}</div>
+          <div className="grid grid-cols-2 gap-2">{list.map((o) => <motion.button key={o.id} whileTap={{ scale: 0.96 }} data-swap-option={o.id} onClick={() => { t.setSwap(o.id); setSwapping(false) }} className={cn('flex items-center gap-2 rounded-[18px] bg-card p-2 text-left ring-1', o.id === w.id ? 'ring-[var(--train)]' : 'ring-border')}><Fx name={o.icon as FxName} size={40} /><div className="min-w-0"><div className="truncate text-[13.5px] font-bold">{o.title}</div><div className="text-[11px] text-muted-foreground">{o.minutes} min</div></div></motion.button>)}</div>
+        </div>))}
+      {swapping && !t.gymAllowed && <div className="mt-3 rounded-2xl bg-secondary/50 px-3 py-2 text-[12px] text-muted-foreground" data-gym-locked>Gym workouts appear when you’re home (the gym is 5 minutes from home).</div>}
+    </div>
+  )
+}
+
+export function StartTrainingSheet({ open, onClose, today: todayMode }: { open: boolean; onClose: () => void; today?: boolean }) {
   const [place, setPlace] = useState<Place | null>(null)
+  const [chooser, setChooser] = useState(false)
+  useEffect(() => { if (open) setChooser(!todayMode) }, [open, todayMode])
+  const here = nowLoc(today())
   const [busy, setBusy] = useState(false)
   const [naming, setNaming] = useState<Workout | null>(null); const [name, setName] = useState('')
   const custom = useCustomEx()
   const tpls = (useKey<WorkoutTemplate[]>(TK.templates) ?? []).filter((t) => t.place === place).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-  const close = () => { onClose(); setTimeout(() => { setPlace(null); setNaming(null); setName('') }, 300) }
+  const close = () => { onClose(); setTimeout(() => { setPlace(null); setNaming(null); setName(''); setChooser(false) }, 300) }
   const startOwn = async () => {
     if (!naming || !place) return
     const t = newTemplate(name || (place === 'gym' ? 'My gym workout' : 'My home workout'), place)
@@ -83,18 +127,24 @@ export function StartTrainingSheet({ open, onClose }: { open: boolean; onClose: 
   }
   const list = WORKOUTS.filter((w) => w.place === place)
   return (
-    <Sheet open={open} onClose={close} tall={!!place} title={<span className="flex items-center gap-2">{place && <button aria-label="Back" onClick={() => setPlace(null)} className="-ml-1 grid h-8 w-8 place-items-center rounded-full bg-secondary"><ChevronLeft size={18} /></button>}<Fx name={place === 'gym' ? 'atgym' : place === 'inside' ? 'inside' : 'train'} size={28} />{place ? (place === 'gym' ? 'At the gym' : 'Inside') : 'Start training'}</span>}>
+    <Sheet open={open} onClose={close} tall={!!place || !chooser} title={!chooser && !place ? <span className="flex items-center gap-2"><Fx name="train" size={28} />Today’s workout</span> : <span className="flex items-center gap-2">{place && <button aria-label="Back" onClick={() => setPlace(null)} className="-ml-1 grid h-8 w-8 place-items-center rounded-full bg-secondary"><ChevronLeft size={18} /></button>}<Fx name={place === 'gym' ? 'atgym' : place === 'inside' ? 'inside' : 'train'} size={28} />{place ? (place === 'gym' ? 'At the gym' : 'Inside') : 'Start training'}</span>}>
       <AnimatePresence mode="wait" initial={false}>
-        {!place ? (
+        {!chooser && !place ? (
+          <motion.div key="today" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <TodayView busy={busy} onStart={(w, tpl) => void start(w, tpl)} />
+            <button onClick={() => setChooser(true)} className="mb-2 w-full text-center text-[12.5px] font-semibold text-muted-foreground">Pick a place and workout instead</button>
+          </motion.div>
+        ) : !place ? (
           <motion.div key="place" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
             <p className="mb-3 px-1 text-[14px] text-muted-foreground">Where are you training today?</p>
             <div className="grid grid-cols-2 gap-3 pb-2">
               {([['inside', 'inside', 'Inside', 'Home, office or hotel. No kit needed.'], ['gym', 'atgym', 'At the gym', 'Barbells, machines, cables. Coach-verified.']] as [Place, FxName, string, string][]).map(([v, fx, t, sub]) => (
-                <motion.button key={v} data-place={v} whileTap={{ scale: 0.96 }} onClick={() => setPlace(v)}
-                  className={cn('flex flex-col items-center gap-2 rounded-[26px] px-3 pb-4 pt-5 text-center ring-1 ring-border', v === 'gym' ? 'bg-gradient-to-b from-[var(--train)]/25 to-card' : 'bg-gradient-to-b from-[var(--fuel)]/22 to-card')}>
+                <motion.button key={v} data-place={v} whileTap={{ scale: 0.96 }} onClick={() => { if (v === 'gym' && here && here !== 'home') { toast(here === 'office' ? 'You’re at the office. Gym sessions are for when you’re home.' : 'You’re out. The gym opens up when you get home, insha Allah.'); return } setPlace(v) }}
+                  data-locked={v === 'gym' && here && here !== 'home' ? 'true' : undefined}
+                  className={cn('flex flex-col items-center gap-2 rounded-[26px] px-3 pb-4 pt-5 text-center ring-1 ring-border', v === 'gym' ? 'bg-gradient-to-b from-[var(--train)]/25 to-card' : 'bg-gradient-to-b from-[var(--fuel)]/22 to-card', v === 'gym' && here && here !== 'home' && 'opacity-50 grayscale')}>
                   <Fx name={fx} size={96} />
                   <div className="text-[18px] font-extrabold leading-tight">{t}</div>
-                  <div className="text-[12.5px] leading-snug text-muted-foreground">{sub}</div>
+                  <div className="text-[12.5px] leading-snug text-muted-foreground">{v === 'gym' && here && here !== 'home' ? 'Only from home' : sub}</div>
                 </motion.button>
               ))}
             </div>
@@ -167,4 +217,6 @@ export async function startSession(w: Workout, template: string | undefined, cus
   localStorage.setItem(`fc.train.${s.id}`, JSON.stringify(s))
   await store.put(K.session(s.id), s)
   await store.put(K.active, { id: s.id, startedAt: s.startedAt, date: s.date } satisfies ActiveTraining)
+  // publish 'training now' to partner/family straight away (the timer ring on their side)
+  void (globalThis as unknown as { __fcTick?: (f: boolean) => Promise<void> }).__fcTick?.(true)
 }

@@ -1,3 +1,5 @@
+import { Mascot } from '@/components/mascot'
+import { coachLabel } from '@/lib/utils'
 import { useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ArrowLeft, ArrowRight, Check, Copy, KeyRound, Sparkles, Minus, Plus } from 'lucide-react'
@@ -21,6 +23,7 @@ const STEPS: { key: string; fx: FxName; char?: CharName; title: string; sub: str
   { key: 'week', char: 'office', fx: 'today', title: 'Your usual week', sub: 'Tap a day to cycle Office → Home → Off.' },
   { key: 'gym', char: 'lift', fx: 'workout', title: 'Gym rhythm', sub: 'Your gym is 5 min from home, so home days are gym days.' },
   { key: 'budget', char: 'food', fx: 'budget', title: 'Monthly food budget', sub: 'Split it the way you actually spend.' },
+  { key: 'coach', fx: 'app', title: 'Meet your coach', sub: 'Give your coach a name. Chat with them any time from Home.' },
   { key: 'remind', fx: 'photo', title: 'Gentle reminders', sub: 'Daily snap, meals and training. After a week they move to when you’re usually free at home.' },
   { key: 'done', char: 'celebrate', fx: 'app', title: 'You’re all set', sub: 'Keep your Sync ID safe. It’s your key on any device.' },
 ]
@@ -151,6 +154,15 @@ export default function Onboarding({ sid, onSid, onDone }: Props) {
               <Label>Age</Label><Stepper value={p.age} onChange={(v) => set({ age: v })} min={14} max={80} unit="yrs" />
               <Label>Height</Label><Stepper value={p.heightCm} onChange={(v) => set({ heightCm: v })} min={140} max={210} unit="cm" />
               <Label>Current weight</Label><Stepper value={p.weightKg} onChange={(v) => set({ weightKg: v })} min={40} max={160} step={0.1} unit="kg" big />
+              <Label hint="optional">Target weight</Label><Stepper value={p.targetWeightKg ?? (p.weightKg ? Math.round(p.weightKg * 0.92) : undefined)} onChange={(v) => set({ targetWeightKg: v })} min={40} max={160} step={0.5} unit="kg" />
+              {p.targetWeightKg != null && p.weightKg != null && <p className="px-1 text-[12.5px] text-muted-foreground" data-target-weight>{p.targetWeightKg < p.weightKg ? `${Math.round((p.weightKg - p.targetWeightKg) * 10) / 10} kg to lose. Around ${Math.ceil((p.weightKg - p.targetWeightKg) / 0.5)} weeks at a steady 0.5 kg a week, insha Allah.` : p.targetWeightKg > p.weightKg ? `${Math.round((p.targetWeightKg - p.weightKg) * 10) / 10} kg to gain, lean and steady.` : 'Keep your weight, build muscle.'}</p>}
+            </div>)}
+            {S.key === 'coach' && (<div className="flex flex-col items-center text-center" data-onb-coach>
+              <Mascot mood="happy" size={170} bob />
+              <Label>Your coach’s name</Label>
+              <Input value={p.coachName ?? ''} onChange={(e) => set({ coachName: e.target.value.slice(0, 24) })} placeholder="e.g. Kemo, Salma, Captain" className="text-center" data-coach-name />
+              <div className="mt-3 flex flex-wrap justify-center gap-1.5">{['Kemo', 'Salma', 'Captain', 'Zizo', 'Nour'].map((n) => <button key={n} onClick={() => set({ coachName: n })} className={cn('rounded-full px-3 py-1.5 text-[13px] font-semibold ring-1', p.coachName === n ? 'bg-[var(--move)] text-white ring-transparent' : 'bg-secondary ring-border')}>{n}</button>)}</div>
+              <p className="mt-3 max-w-[300px] text-[12.5px] text-muted-foreground">Talk to {coachLabel(p.coachName)} in English, Arabic or Franco. Replies come on the coach’s next check, usually within 15 minutes.</p>
             </div>)}
             {S.key === 'goal' && (<>
               <div className="mt-2 flex flex-wrap gap-2">

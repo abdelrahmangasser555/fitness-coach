@@ -1,3 +1,4 @@
+import { openSheet } from '@/lib/sheets'
 import { coachLabel } from '@/lib/utils'
 // Couples & family settings: partner code, link / accept / unlink, family create / join / leave,
 // per-mode privacy toggles, and naming your own AI coach.
@@ -69,7 +70,8 @@ export default function Together() {
         </Card>
       ) : (
         <Card className="flex items-center gap-3">
-          <ShareAvatar s={c.partner ?? c.card ?? { sex: c.sex as 'male' | 'female' }} size={56} ring={c.status === 'active' ? 'var(--violet)' : undefined} />
+          {c.status === 'active' ? <button onClick={() => openSheet({ kind: 'person', code: c.code })} aria-label={`Open ${c.name ?? 'partner'}`} data-open-person={c.name}><ShareAvatar s={c.partner ?? c.card ?? { sex: c.sex as 'male' | 'female' }} size={56} ring="var(--violet)" /></button>
+            : <ShareAvatar s={c.partner ?? c.card ?? { sex: c.sex as 'male' | 'female' }} size={56} />}
           <div className="min-w-0 flex-1">
             <div className="font-semibold">{c.name ?? 'Partner'}</div>
             <div className="text-[12.5px] text-muted-foreground">{c.status === 'active' ? 'Linked 💞 Today shows you side by side' : c.status === 'left' ? 'Your partner unlinked' : 'Waiting for them to accept…'}</div>

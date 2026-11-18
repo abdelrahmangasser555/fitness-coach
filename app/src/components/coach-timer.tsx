@@ -19,8 +19,8 @@ export function CoachTimer({ className }: { className?: string }) {
   const m = Math.ceil(left / 60_000)
   const recent = lr?.at && now - new Date(lr.at).getTime() < 90_000
   return (
-    <span data-coach-timer title="Your coach checks new snaps, meals and sessions every 15 minutes" className={cn('inline-flex shrink-0 items-center gap-1 rounded-full bg-secondary/80 py-0.5 pl-1 pr-2 text-[10.5px] font-semibold text-muted-foreground', className)}>
-      <Fx name="hourglass" size={14} />{recent ? 'Coach just checked' : m <= 1 ? 'Coach checking now' : `Coach in ${m}m`}
+    <span data-coach-timer title="Your coach checks new snaps, meals, sessions and messages every 15 minutes" className={cn('inline-flex shrink-0 items-center gap-1 rounded-full bg-secondary/80 py-0.5 pl-1 pr-2 text-[10.5px] font-semibold text-muted-foreground', className)}>
+      <Fx name="hourglass" size={14} />{recent ? 'Coach just checked' : m <= 1 ? 'Coach checking now' : `Coach available within ${m} min`}
     </span>
   )
 }

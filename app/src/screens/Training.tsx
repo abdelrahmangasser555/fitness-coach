@@ -124,6 +124,7 @@ export default function Training() {
       }
       localStorage.removeItem(`fc.train.${s!.id}`)
       await store.put(K.active, null)
+      void (globalThis as unknown as { __fcTick?: (f: boolean) => Promise<void> }).__fcTick?.(true)
       setFinish(false)
       toast(discard ? 'Session discarded' : 'Session saved. Well done, alhamdulillah 💪')
       go(discard ? 'today' : `train?s=${s!.id}`)

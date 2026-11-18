@@ -88,13 +88,13 @@ const DRIVE_FILE = new URL('../DRIVE.json', import.meta.url)
 const drive = () => JSON.parse(fs.readFileSync(DRIVE_FILE, 'utf8'))
 const saveDrive = (d) => fs.writeFileSync(DRIVE_FILE, JSON.stringify(d, null, 2) + '\n')
 const prettySid = (sid) => { const c = canon(sid); return `FIT-${c.slice(0, 4)}-${c.slice(4, 8)}-${c.slice(8)}` }
-const SUBS = { body: 'bodyProgress', food: 'food', scan: 'bodyScans', gym: 'gymCheckins', profile: 'profile' }
-const SUB_NAMES = { bodyProgress: 'Body Progress', food: 'Food', bodyScans: 'Body Scans', gymCheckins: 'Gym Check-ins', profile: 'Profile' }
+const SUBS = { body: 'bodyProgress', food: 'food', scan: 'bodyScans', gym: 'gymCheckins', profile: 'profile', chat: 'chatMedia', memory: 'memories' }
+const SUB_NAMES = { bodyProgress: 'Body Progress', food: 'Food', bodyScans: 'Body Scans', gymCheckins: 'Gym Check-ins', profile: 'Profile', chatMedia: 'Chat media', memories: 'Memories' }
 /** Where a blob belongs in Drive: Fitness Coach/<SyncID>/<Sub>[/<date> for body photos]. folderId null = create it first. */
 function driveTarget(m) {
   const u = drive().users?.[prettySid(SID)]; const sub = SUBS[m.kind] || 'food'
   const dated = m.kind === 'body' ? (m.date || today()) : null
-  return { path: `Fitness Coach/${prettySid(SID)}/${SUB_NAMES[sub]}${dated ? '/' + dated : ''}`, sub, dated, folderId: dated ? (u?.dated?.[`${sub}_${dated}`] ?? null) : (u?.[sub] ?? null), parentId: dated ? (u?.[sub] ?? null) : (u?.folder ?? null) }
+  return { path: `Fitness Coach/${u?.folderName || prettySid(SID)}/${SUB_NAMES[sub]}${dated ? '/' + dated : ''}`, sub, dated, folderId: dated ? (u?.dated?.[`${sub}_${dated}`] ?? null) : (u?.[sub] ?? null), parentId: dated ? (u?.[sub] ?? null) : (u?.folder ?? null) }
 }
 const dayKeys = (S) => Object.keys(S.state).filter((k) => k.startsWith('day:') && S.state[k].v).sort()
 const startDate = (S, p) => [p?.startDate, ...Object.keys(S.state).filter((k) => (k.startsWith('day:') || k.startsWith('body:')) && S.state[k].v).map((k) => k.split(':')[1])].filter(Boolean).sort()[0] || today()
@@ -131,11 +131,24 @@ async function decryptDeletion(e) {
 }
 
 // ---------------- users (tick / --user) ----------------
+const USERS_FILE = path.join(HOME, 'users.json') // accounts that introduced themselves (fc-hello); box-only, never committed
+const usersDb = () => (fs.existsSync(USERS_FILE) ? JSON.parse(fs.readFileSync(USERS_FILE, 'utf8')) : { users: {}, ignore: [] })
+const saveUsers = (d) => fs.writeFileSync(USERS_FILE, JSON.stringify(d, null, 2), { mode: 0o600 })
 function userList() {
   if (SIDS) return SIDS.split(',').map((x) => x.trim()).filter(Boolean).map(prettySid)
   const u = new Set(); if (cfg.sid) u.add(prettySid(cfg.sid)); for (const x of cfg.users || []) u.add(prettySid(x))
   try { for (const x of Object.keys(drive().users || {})) u.add(prettySid(x)) } catch { /* no DRIVE.json */ }
+  const db = usersDb(); for (const x of Object.keys(db.users || {})) u.add(prettySid(x))
+  for (const x of db.ignore || []) u.delete(prettySid(x))
   return [...u]
+}
+/** Read fc-hello records (RSA, coach key): add each Sync ID to users.json, then delete the record. */
+async function scanHellos() {
+  const recs = (await allOps()).filter((r) => r.data?.o === 'fc-hello'); if (!recs.length) return []
+  const db = usersDb(); db.users ||= {}; const added = []
+  for (const r of recs) { try { const h = await decryptDeletion(r.data.e); const sid = prettySid(h.sid); if (!db.users[sid] && !(db.ignore || []).includes(sid)) { db.users[sid] = { at: h.at, record: r.id }; added.push((await keys(sid)).owner.slice(0, 8)) } } catch { /* not ours */ }
+    await req(`${API}/ops/${r.id}`, { method: 'DELETE' }).catch(() => {}) }
+  saveUsers(db); RECS = RECS.filter((r) => r.data?.o !== 'fc-hello'); return added
 }
 async function resolveUser(prefix) { for (const sid of userList()) if ((await keys(sid)).owner.startsWith(prefix)) return sid; throw new Error(`no known user ${prefix}`) }
 
@@ -191,6 +204,65 @@ async function purgeSpaces(sid, p) {
 }
 
 // ---------------- training sessions ----------------
+// ---------------- partner / family messages (dm spaces) and memories ----------------
+const dmSecret = (a, b) => 'DM' + [canonCode(a), canonCode(b)].sort().join('')
+/** The current user's share code, their partner/family codes, and the spaces holding their chats and memories. */
+async function peerSpaces(S) {
+  const p = val(S, 'profile') || {}; const me = await shareCodeOf(SID); const peers = new Map()
+  if (p.couple?.code && p.couple.status !== 'left') peers.set(canonCode(p.couple.code), { code: p.couple.code, rel: 'partner', name: p.couple.name })
+  let fam = null
+  if (p.family?.code) { const fk = await spaceKeys('circle', p.family.code); fam = { sk: fk, sp: await readSpace(fk), scope: 'fam' }
+    for (const [k, e] of Object.entries(fam.sp.entries)) if (k.startsWith('share:') && e.v && canonCode(k.slice(6)) !== canonCode(me) && !peers.has(canonCode(k.slice(6)))) peers.set(canonCode(k.slice(6)), { code: k.slice(6), rel: 'family', name: e.v.name }) }
+  const dms = []
+  for (const peer of peers.values()) { const sk = await spaceKeys('dm', dmSecret(me, peer.code)); const sp = await readSpace(sk); const card = peer.name ? null : (await readSpace(await spaceKeys('card', peer.code))).entries.card?.v
+    dms.push({ peer: { ...peer, name: peer.name || card?.name || 'Partner' }, sk, sp, scope: 'dm' }) }
+  return { me, dms, fam }
+}
+const msgsIn = (sp) => Object.entries(sp.entries).filter(([k, e]) => k.startsWith('m:') && e.v).map(([, e]) => e.v).sort((a, b) => a.at.localeCompare(b.at))
+const memsIn = (sp) => Object.entries(sp.entries).filter(([k, e]) => k.startsWith('mem:') && e.v).map(([, e]) => e.v)
+async function getSpaceBytes(sk, ids) { const parts = []; for (const id of ids) { const j = await req(`${API}/blobs/${id}`); parts.push(Buffer.from(await decB(sk.key, j.record.data.e))) } return Buffer.concat(parts) }
+async function putSpace(sk, k, v) { const e = await encB(sk.key, enc.encode(JSON.stringify({ k, v, ts: Date.now(), d: 'coach' }))); return (await req(`${API}/ops`, { method: 'POST', body: JSON.stringify({ o: sk.owner, e }) })).record.id }
+const EXT = (mime = '') => (mime.includes('png') ? 'png' : mime.includes('webm') ? 'webm' : mime.includes('mp4') ? (mime.startsWith('audio') ? 'm4a' : 'mp4') : mime.includes('ogg') ? 'ogg' : 'jpg')
+/** Media this user sent in chats, or added to memories, that is not in their Drive yet. ref = <space8>:<key>[:<photo#>] */
+async function chatMediaOf(S) {
+  const { me, dms, fam } = await peerSpaces(S); const items = []; const mine = (c) => canonCode(c || '') === canonCode(me)
+  for (const d of dms) { for (const m of msgsIn(d.sp)) if (m.kind === 'media' && m.media && mine(m.from) && !d.sp.entries[`drive:${m.id}`]?.v)
+      items.push({ ref: `${d.sk.owner.slice(0, 8)}:m:${m.id}`, kind: m.media.kind, mime: m.media.mime, bytes: m.media.bytes, dur: m.media.dur ?? null, at: m.at, with: d.peer.name, caption: m.text || null, target: { ...driveTarget({ kind: 'chat' }), file: `${m.at.slice(0, 10)} ${m.media.kind} with ${d.peer.name} ${m.id.slice(-5)}.${EXT(m.media.mime)}` } }) }
+  for (const sc of [...dms, ...(fam ? [fam] : [])]) for (const mem of memsIn(sc.sp)) if (mine(mem.by)) (mem.photos || []).forEach((ph, i) => { if (!sc.sp.entries[`drive:${mem.id}:${i}`]?.v)
+      items.push({ ref: `${sc.sk.owner.slice(0, 8)}:mem:${mem.id}:${i}`, kind: ph.kind || 'image', mime: ph.mime, bytes: ph.bytes, at: mem.at, date: mem.date, memory: mem.title, scope: sc.scope === 'fam' ? 'family' : `with ${sc.peer.name}`, target: { ...driveTarget({ kind: 'memory' }), file: `${mem.date} ${String(mem.title || 'memory').replace(/[\\/:*?"<>|]/g, '').slice(0, 40)} ${i + 1}.${EXT(ph.mime)}` } }) })
+  return { items, dms, fam }
+}
+function findRef(ctx, ref) {
+  const [own, ...rest] = ref.split(':'); const sc = [...ctx.dms, ...(ctx.fam ? [ctx.fam] : [])].find((x) => x.sk.owner.startsWith(own)); if (!sc) throw new Error('no such space for this user')
+  if (rest[0] === 'm') { const m = sc.sp.entries[`m:${rest[1]}`]?.v; if (!m?.media) throw new Error('no such message'); return { sc, media: m.media, mark: `drive:${m.id}` } }
+  const mem = sc.sp.entries[`mem:${rest[1]}`]?.v; const ph = mem?.photos?.[+rest[2]]; if (!ph) throw new Error('no such memory photo'); return { sc, media: ph, mark: `drive:${mem.id}:${rest[2]}` }
+}
+/** Mechanical pushes for partner/family activity: kisses, nudges and new messages the recipient has not read yet. */
+async function peerPushes(S, u, now) {
+  const subs = Object.keys(S.state).filter((k) => k.startsWith('push:') && S.state[k].v).map((k) => [k, S.state[k].v]); if (!subs.length) return []
+  const { me, dms } = await peerSpaces(S); const sent = []; u.dm ||= {}
+  for (const d of dms) { const key = d.sk.owner.slice(0, 8); const myRead = d.sp.entries[`read:${canonCode(me)}`]?.v || ''
+    const mark = u.dm[key] || new Date(now - 30 * 60_000).toISOString()
+    const fresh = msgsIn(d.sp).filter((m) => canonCode(m.from) !== canonCode(me) && m.at > mark && m.at > myRead); if (!fresh.length) continue
+    u.dm[key] = fresh[fresh.length - 1].at
+    const who = fresh[fresh.length - 1].name || d.peer.name; const last = fresh[fresh.length - 1]
+    const kiss = fresh.some((m) => m.kind === 'kiss'); const nudge = fresh.some((m) => m.kind === 'nudge'); const texts = fresh.filter((m) => m.kind === 'text' || m.kind === 'media')
+    const payload = kiss && !texts.length ? { title: `💋 ${who} sent you a kiss`, body: 'Open to send one back', url: `#/dm?c=${encodeURIComponent(d.peer.code)}` }
+      : nudge && !texts.length ? { title: `📸 ${who} nudged you`, body: 'Time for your daily snap. 10 seconds.', url: '#/progress?photo=1' }
+      : { title: who, body: texts.length > 1 ? `${texts.length} new messages` : last.kind === 'media' ? ({ image: '📷 Photo', video: '🎬 Video', voice: '🎤 Voice note' }[last.media?.kind] || 'Media') + (last.text ? `: ${last.text}` : '') : String(last.text || '').slice(0, 140), url: `#/dm?c=${encodeURIComponent(d.peer.code)}` }
+    const r = await webpush(subs, { ...payload, icon: 'icons/n-today.png', tag: `dm-${key}` }); sent.push({ k: texts.length ? 'dm' : kiss ? 'kiss' : 'nudge', ok: r.some((x) => x.ok) }) }
+  return sent
+}
+// ---------------- talk to coach ----------------
+const chatMsgs = (S) => Object.keys(S.state).filter((k) => k.startsWith('cmsg:') && S.state[k].v).map((k) => S.state[k].v).sort((a, b) => a.at.localeCompare(b.at))
+const chatAnswered = (S) => val(S, 'coach:chat')?.answered || ''
+const chatPending = (S) => chatMsgs(S).filter((m) => m.from === 'me' && m.at > chatAnswered(S))
+/** ar = Arabic script, franco = Arabic in Latin letters / numerals (3, 7, 2...), en = English. Reply in the same. */
+function langOf(text) {
+  const t = String(text || ''); if (/[\u0600-\u06FF]/.test(t)) return 'ar'
+  const franco = /\b\w*[a-z][2357893]\w*\b|\b[2357893][a-z]\w*\b/i.test(t) || /\b(ana|enta|enty|inta|ezay|izay|ezzay|keda|kda|mesh|msh|mish|3ayez|3ayz|3awz|el7|yalla|yala|habibi|ya3ni|bas|kamn|kaman|leh|eh|delwa2ty|dlw2ty|tamam|inshallah|isa|wallahi|bgd|begad)\b/i.test(t)
+  return franco ? 'franco' : 'en'
+}
 const T = await import(new URL('../app/src/lib/training.ts', import.meta.url).href)
 const P = await import(new URL('../app/src/lib/pantry.ts', import.meta.url).href)
 const sessionsOf = (S, days = 30) => { const from = L.addDays(today(), -days); return Object.keys(S.state).filter((k) => k.startsWith('session:') && S.state[k].v && S.state[k].v.date >= from).map((k) => S.state[k].v).sort((a, b) => b.startedAt.localeCompare(a.startedAt)) }
@@ -198,7 +270,7 @@ const sessionBrief = (x) => ({ id: x.id, date: x.date, place: x.place, workout: 
   exercises: x.exercises.map((e) => ({ id: e.id, name: e.name, done: !!e.done, sets: e.sets.filter((z) => z.done).map((z) => T.fmtSet(e.kind, z)) })) })
 
 // ---------------- notifications: engagement + habits ----------------
-const QUIET = (k) => /^(push:|nlog:|nack:|loc:|coach:|train:active$|patterns$)/.test(k)
+const QUIET = (k) => /^(push:|nlog:|nack:|loc:|coach:|chat:read$|train:active$|patterns$)/.test(k)
 const nid = () => 'n' + uid()
 const withN = (url, n) => `${url}${url.includes('?') ? '&' : '?'}n=${n}`
 const minOf = (iso) => L.minOfDay(iso)
@@ -299,15 +371,15 @@ async function logPlanChanges(S, plan, habits, tipAt, timing) {
     : [{ at, type: 'baseline', what: 'all', to: cur, why: 'first plan recorded' }]
   await addAdapt(S, entries, cur)
 }
-const PF = ['name', 'sex', 'age', 'heightCm', 'weightKg', 'goal', 'focus', 'weekPattern', 'gymTime', 'gymTimeCustom', 'gymDaysPerWeek', 'workHours', 'budget', 'reminders', 'targets', 'coachName']
+const PF = ['name', 'sex', 'age', 'heightCm', 'weightKg', 'targetWeightKg', 'goal', 'focus', 'weekPattern', 'gymTime', 'gymTimeCustom', 'gymDaysPerWeek', 'workHours', 'budget', 'reminders', 'targets', 'coachName']
 const pfHashes = (p) => Object.fromEntries(PF.map((k) => [k, createHash('sha256').update(JSON.stringify(p?.[k] ?? null)).digest('hex').slice(0, 10)]))
-const coachWrite = (S, k, since) => Object.entries(S.state).filter(([kk, e]) => kk.replace(/^(day|body|plan|exp|blob):.*/, '$1') === k && e.t > since).every(([, e]) => e.d === 'coach')
+const coachWrite = (S, k, since) => Object.entries(S.state).filter(([kk, e]) => kk.replace(/^(day|body|plan|exp|blob|cmsg):.*/, '$1').replace(/^cmsg$/, 'chat') === k && e.t > since).every(([, e]) => e.d === 'coach')
 const TICK = path.join(HOME, 'tick.json'), LOCK = path.join(HOME, 'tick.lock')
 const host = os.hostname().slice(0, 24)
 
 const cmd = args.shift()
-const NO_LOAD = ['new-id', 'pending-deletions', 'deletion-done', 'drive-folders', 'drive-set', 'tick', undefined]
-if (USER && !NO_LOAD.includes(cmd)) SID = await resolveUser(USER)
+const NO_LOAD = ['new-id', 'pending-deletions', 'deletion-done', 'drive-folders', 'drive-set', 'tick', 'users-scan', undefined]
+if (USER && !['new-id', 'tick', 'users-scan', 'pending-deletions', undefined].includes(cmd)) SID = await resolveUser(USER)
 const S = !NO_LOAD.includes(cmd) && !(cmd === 'exercises' && !SID_ARG && !USER) ? await load() : null
 switch (cmd) {
   case 'new-id': { const A = '23456789ABCDEFGHJKMNPQRSTVWXYZ'; const r = crypto.getRandomValues(new Uint8Array(12)); const c = Array.from(r, (b) => A[b % A.length]).join(''); console.log(`FIT-${c.slice(0, 4)}-${c.slice(4, 8)}-${c.slice(8)}`); break }
@@ -346,7 +418,28 @@ switch (cmd) {
     d.meals = d.meals.map((m) => m.id === mealId ? { ...m, ...patch, status: patch.status || 'analysed', verified: patch.verified ?? true, rejected: patch.verified === false ? true : undefined, verifiedAt: new Date().toISOString() } : m)
     out({ id: await put(`day:${date}`, d) }); break
   }
-  case 'note': { const kind = flag('kind', 'tip'); const n = val(S, 'coach:notes') || []; n.push({ id: uid(), date: today(), title: args[0], body: args[1], kind }); out({ id: await put('coach:notes', n.slice(-30)) }); break }
+  case 'note': { // shows in Coach notes and in the Talk-to-coach chat; pushed right away unless --quiet
+    const kind = flag('kind', 'tip'); const mood = flag('mood', { win: 'proud', warn: 'fedup', plan: 'thinking' }[kind] || 'happy'); const quiet = bool('quiet'); const n = val(S, 'coach:notes') || []
+    n.push({ id: uid(), date: today(), at: new Date().toISOString(), title: args[0], body: args[1], kind, mood }); const id = await put('coach:notes', n.slice(-30))
+    const coach = (val(S, 'profile')?.coachName || 'Coach').trim(); const subs = Object.keys(S.state).filter((k) => k.startsWith('push:') && S.state[k].v).map((k) => [k, S.state[k].v])
+    out({ id, pushed: quiet || !subs.length ? false : (await webpush(subs, { title: `${coach}: ${args[0]}`, body: String(args[1] || '').slice(0, 160), url: '#/talk', icon: 'icons/n-today.png', tag: 'coach-chat' })).some((x) => x.ok) }); break }
+  case 'chat': { // unread messages to the coach + recent thread; answer with chat-reply in the same language
+    const p = val(S, 'profile') || {}; const pend = chatPending(S); const all = chatMsgs(S)
+    out({ coach: p.coachName || 'Coach', user: (p.name || '').split(' ')[0] || null, lang: langOf(pend.map((m) => m.text).join(' ') || all.filter((m) => m.from === 'me').slice(-3).map((m) => m.text).join(' ')),
+      unanswered: pend.map((m) => ({ id: m.id, at: m.at, text: m.text || null, image: m.image || null })),
+      recent: all.slice(-14).map((m) => ({ from: m.from, at: m.at, text: m.text || null, image: m.image || null, mood: m.mood || undefined })),
+      moods: ['happy', 'proud', 'thinking', 'lazy', 'fedup', 'mad', 'sad'], answered: chatAnswered(S) || null,
+      howTo: 'chat-reply "<text in the user\'s language: ar = Egyptian Arabic, franco = Arabic in Latin letters with 3/7/2, en = English>" [--mood m]. Images: export-blob <image> /tmp/x.jpg' }); break }
+  case 'chat-reply': { // coach message into the user's chat; marks everything up to now answered; pushes "<Coach>: text"
+    const text = args[0]; if (!text) throw new Error('chat-reply "<text>" [--mood happy|proud|thinking|lazy|fedup|mad|sad] [--quiet]')
+    const mood = flag('mood', 'happy'); const quiet = bool('quiet'); const at = new Date().toISOString(); const id = Date.now().toString(36).padStart(9, '0') + '-c' + uid().slice(0, 4)
+    await put(`cmsg:${id}`, { id, from: 'coach', text, at, kind: 'text', mood }); await put('coach:chat', { answered: at })
+    const coach = (val(S, 'profile')?.coachName || 'Coach').trim(); const subs = Object.keys(S.state).filter((k) => k.startsWith('push:') && S.state[k].v).map((k) => [k, S.state[k].v])
+    out({ id, at, pushed: quiet || !subs.length ? false : (await webpush(subs, { title: coach, body: text.slice(0, 160), url: '#/talk', icon: 'icons/n-today.png', tag: 'coach-chat' })).some((x) => x.ok) }); break }
+  case 'chat-media': { const r = await chatMediaOf(S); out({ count: r.items.length, items: r.items, then: 'export-chat-media <ref> <file> → upload to target folder → mark-chat-media <ref> <fileId> <link>' }); break }
+  case 'export-chat-media': { const r = findRef(await chatMediaOf(S), args[0]); const b = await getSpaceBytes(r.sc.sk, r.media.chunks); fs.writeFileSync(args[1], b); out({ file: args[1], bytes: b.length, kind: r.media.kind, mime: r.media.mime }); break }
+  case 'mark-chat-media': { const r = findRef(await chatMediaOf(S), args[0]); out({ id: await putSpace(r.sc.sk, r.mark, { fileId: args[1], link: args[2], at: new Date().toISOString() }) }); break }
+  case 'users-scan': { out({ added: await scanHellos(), users: userList().length }); break }
   case 'plan': { const p = readJson(args[1]); p.date = args[0]; p.by = 'coach'; p.updatedAt = new Date().toISOString(); out({ id: await put(`plan:${args[0]}`, p) }); break }
   case 'profile-patch': { const p = { ...(val(S, 'profile') || {}), ...readJson(args[0]) }; out({ id: await put('profile', p) }); break }
   case 'summary': {
@@ -411,7 +504,10 @@ switch (cmd) {
   case 'streaks': { const st = streaksOf(S); const from = L.addDays(today(), -34); const cut = (c) => Object.fromEntries(Object.entries(c).filter(([d]) => d >= from)); out({ ...brief(st), food: { ...brief(st).food, history: st.food.history }, gymCalendar: cut(st.gym.cal), snapCalendar: cut(st.snap.cal) }); break }
   case 'drive-folders': {
     const d = drive(); const sid = prettySid(SID); const u = d.users?.[sid]
-    out(u ? { sid, root: d.root.id, ...u } : { sid, root: d.root.id, missing: true, create: { folder: `${sid} under root ${d.root.id}`, subfolders: Object.values(SUB_NAMES) }, then: `drive-set --sid ${sid} '{"folder":"…","bodyProgress":"…","food":"…","bodyScans":"…","gymCheckins":"…","profile":"…"}'` }); break
+    let name = null; try { K = await keys(SID); const S3 = await load(); name = (val(S3, 'profile')?.name || '').trim() || null } catch { /* no data yet */ }
+    const folderName = name ? `${name} (${sid})` : sid; const missingSubs = u ? Object.keys(SUB_NAMES).filter((k) => !u[k]) : Object.keys(SUB_NAMES)
+    out(u ? { sid, root: d.root.id, ...u, ...(missingSubs.length ? { missingSubfolders: missingSubs.map((k) => ({ key: k, name: SUB_NAMES[k], parent: u.folder })), then: `drive-set --user <u> '{"${missingSubs[0]}":"…"}'` } : {}) }
+      : { sid, root: d.root.id, missing: true, create: { folder: `${folderName} under root ${d.root.id}`, subfolders: Object.values(SUB_NAMES) }, then: `drive-set --user <u> '{"folder":"…","folderName":"${folderName}","bodyProgress":"…","food":"…","bodyScans":"…","gymCheckins":"…","profile":"…","chatMedia":"…","memories":"…"}'` }); break
   }
   case 'drive-set': {
     const d = drive(); const sid = prettySid(SID); const patch = readJson(args[0]); d.users ||= {}
@@ -504,7 +600,7 @@ switch (cmd) {
   case 'tip': {
     // Queue a tip: shown in the app's coach notes now, pushed at the user's best hour (or now with --now).
     const title = flag('title', 'Coach tip 💡'); const url = flag('url', '#/today'); const now = bool('now'); const body = args[0]; if (!body) throw new Error('tip "<text>" [--title T] [--url #/x] [--now]')
-    const notes = val(S, 'coach:notes') || []; notes.push({ id: uid(), date: today(), title: title.replace(/\s*\p{Extended_Pictographic}/gu, '').trim() || 'Tip', body, kind: 'tip' }); await put('coach:notes', notes.slice(-30))
+    const notes = val(S, 'coach:notes') || []; notes.push({ id: uid(), date: today(), at: new Date().toISOString(), title: title.replace(/\s*\p{Extended_Pictographic}/gu, '').trim() || 'Tip', body, kind: 'tip', mood: 'happy' }); await put('coach:notes', notes.slice(-30))
     const tips = val(S, 'coach:tips') || []; tips.push({ id: uid(), title, body, url, at: new Date().toISOString() }); await put('coach:tips', tips.slice(-20)); S.state['coach:tips'] = { v: tips.slice(-20) }
     if (now) { const r = await runReminders(S, { force: false, dry: false, tipNow: true }); out({ queued: true, sentNow: r.sent?.some?.((x) => x.k === 'tip') ?? false }) }
     else out({ queued: true, sendAt: engagementOf(S).bestHour || '19:30' })
@@ -535,6 +631,7 @@ switch (cmd) {
   case 'tick': {
     // Cheap 15-minute check across all known users. Prints {"work":false} when nothing needs the coach.
     const peek = bool('peek'); const markIdx = args.indexOf('--mark'); const marks = markIdx >= 0 ? args.splice(markIdx).slice(1) : null
+    const newUsers = peek || marks ? [] : await scanHellos().catch(() => [])
     const users = userList(); if (!users.length) { out({ work: false, users: 0 }); break }
     const ts = fs.existsSync(TICK) ? JSON.parse(fs.readFileSync(TICK)) : { users: {} }
     const save = () => { if (!peek) fs.writeFileSync(TICK, JSON.stringify(ts), { mode: 0o600 }) }
@@ -542,7 +639,9 @@ switch (cmd) {
       const done = []
       for (const sid of users) { const kk = await keys(sid); if (!marks.some((m) => kk.owner.startsWith(m) || canon(m) === canon(sid))) continue
         SID = sid; K = kk; const at = new Date().toISOString(); await put('coach:lastRun', { at, by: host, state: 'done' })
-        const u = (ts.users[kk.owner] ||= {}); u.lastRun = at; u.claimed = null; u.markedSig = u.sig; done.push(kk.owner.slice(0, 8)) }
+        const u = (ts.users[kk.owner] ||= {}); u.lastRun = at; u.claimed = null; u.markedSig = u.sig
+        // absorb the coach's own profile edits from this run so the next tick does not report them as user changes
+        const S3 = await load(); u.pf = pfHashes(val(S3, 'profile')); u.seen = at; done.push(kk.owner.slice(0, 8)) }
       save(); console.log(JSON.stringify({ marked: done })); break
     }
     if (!peek) { try { const fd = fs.openSync(LOCK, 'wx'); fs.writeSync(fd, String(Date.now())); fs.closeSync(fd) } catch { const age = Date.now() - fs.statSync(LOCK).mtimeMs; if (age < 120_000) { console.log('{"work":false,"busy":true}'); break } fs.writeFileSync(LOCK, String(Date.now())) } }
@@ -552,31 +651,37 @@ switch (cmd) {
         SID = sid; const S2 = await load(); const u = (ts.users[K.owner] ||= {}); const short = K.owner.slice(0, 8)
         const remote = val(S2, 'coach:lastRun')?.at; const last = Math.max(u.lastRun ? Date.parse(u.lastRun) : 0, remote ? Date.parse(remote) : 0, u.claimed ? Date.parse(u.claimed) : 0)
         // mechanical reminders run even when the coach itself is skipped; they cost no tokens
-        if (!peek) { const r = await runReminders(S2); if (r.sent?.length) sentAll.push(...r.sent.map((x) => `${short}:${x.k}${x.follow ? '+' : ''}`)) }
-        if (now - last < 10 * 60_000) continue // another bot (or this one) handled this user less than 10 minutes ago
+        if (!peek) { const r = await runReminders(S2); if (r.sent?.length) sentAll.push(...r.sent.map((x) => `${short}:${x.k}${x.follow ? '+' : ''}`))
+          const pr = await peerPushes(S2, u, now).catch(() => []); if (pr.length) sentAll.push(...pr.map((x) => `${short}:${x.k}`)) }
+        const chat = chatPending(S2).length
+        // messages to the coach skip the 10-minute guard (but not a claim made in the last 4 minutes)
+        if (now - last < 10 * 60_000 && !(chat && now - (u.claimed ? Date.parse(u.claimed) : 0) > 4 * 60_000)) continue // another bot (or this one) handled this user less than 10 minutes ago
         const since = u.seen || new Date(now - 20 * 60_000).toISOString()
-        const changed = [...new Set(Object.entries(S2.state).filter(([k, e]) => !QUIET(k) && e.t > since && e.v !== undefined).map(([k]) => k.replace(/^(day|body|plan|exp|blob):.*/, '$1')))]
+        const changed = [...new Set(Object.entries(S2.state).filter(([k, e]) => !QUIET(k) && e.t > since && e.v !== undefined).map(([k]) => k.replace(/^(day|body|plan|exp|blob|cmsg):.*/, '$1').replace(/^cmsg$/, 'chat')))]
         // only count changes the user made (the coach's own writes are tagged d:'coach')
         const userChanged = changed.filter((k) => !coachWrite(S2, k, since))
         const pend = { meals: Object.keys(S2.state).filter((k) => k.startsWith('day:') && S2.state[k].v).reduce((a, k) => a + (S2.state[k].v.meals || []).filter((m) => m.status === 'pending').length, 0), unverified: unverifiedOf(S2, 7).length, blobs: Object.keys(S2.state).filter((k) => k.startsWith('blob:') && S2.state[k].v && S2.state[k].v.drive?.status !== 'done').length }
         // which profile fields changed since the last tick (only short hashes are kept on the box, never values)
-        const ph = pfHashes(val(S2, 'profile')); const pchg = u.pf ? PF.filter((k) => u.pf[k] !== ph[k]) : []
+        // the latest profile write being the coach's (profile-patch) is not a user change: absorb it without reporting
+        const ph = pfHashes(val(S2, 'profile')); const byCoach = S2.state.profile?.d === 'coach'; const pchg = u.pf && !byCoach ? PF.filter((k) => u.pf[k] !== ph[k]) : []
         if (!peek) { u.pf = ph; if (pchg.length) await addAdapt(S2, [{ at: new Date(now).toISOString(), type: 'profile', what: pchg.join(','), why: coachWrite(S2, 'profile', since) ? 'coach edited the profile' : 'user edited the profile: re-plan targets/plan/reminders' }]) }
         u.seen = new Date(now).toISOString()
-        const sig = `${pend.meals}/${pend.unverified}/${pend.blobs}`
-        if (!userChanged.length && !pend.meals && !pend.unverified) continue
+        const media = (await chatMediaOf(S2).catch(() => ({ items: [] }))).items.length
+        const sig = `${pend.meals}/${pend.unverified}/${pend.blobs}/${media}`
+        if (!userChanged.length && !pend.meals && !pend.unverified && !chat && !media) continue
         // the same leftovers the coach already looked at: only retry every 2 hours
-        if (!userChanged.length && sig === u.markedSig && now - (u.lastRun ? Date.parse(u.lastRun) : 0) < 2 * 3600_000) continue
+        if (!userChanged.length && !chat && sig === u.markedSig && now - (u.lastRun ? Date.parse(u.lastRun) : 0) < 2 * 3600_000) continue
         const name = (val(S2, 'profile')?.name || '').split(' ')[0] || null
-        work.push({ u: short, name, changed: userChanged, ...(pchg.length ? { profile: pchg } : {}), ...Object.fromEntries(Object.entries(pend).filter(([, v]) => v)), active: !!val(S2, 'train:active') })
+        work.push({ u: short, name, changed: userChanged, ...(pchg.length ? { profile: pchg } : {}), ...(chat ? { chat } : {}), ...(media ? { media } : {}), ...Object.fromEntries(Object.entries(pend).filter(([, v]) => v)), active: !!val(S2, 'train:active') })
         if (!peek) { u.claimed = new Date(now).toISOString(); u.sig = sig; await put('coach:lastRun', { at: u.claimed, by: host, state: 'claimed' }) }
       }
       save()
-      const o = work.length ? { work: true, users: work } : { work: false }; if (sentAll.length) o.sent = sentAll
+      const o = work.length ? { work: true, users: work } : { work: false }; if (sentAll.length) o.sent = sentAll; if (newUsers.length) o.newUsers = newUsers
       console.log(JSON.stringify(o))
     } finally { if (!peek) fs.rmSync(LOCK, { force: true }) }
     break
   }
   default:
-    console.log(`Usage: node coach.mjs <cmd> [--sid FIT-…]\n  keys | dump | get <key> | put <key> <json|@file> | del <key>\n  pending | export-blob <id> <out.jpg> [--thumb] | import-image <file> --kind body|food|scan --date YYYY-MM-DD [--pose front] [--drive-id ID --drive-link URL]\n  mark-drive <blobId> <driveFileId> <link> | meal-update <date> <mealId> <json>\n  note <title> <body> [--kind tip|plan|win|warn] | plan <date> <json|@file> | profile-patch <json>\n  summary [--date] | push <title> <body> [--url #/x] | remind [--dry] | compact [--dry] | gc-blobs [--dry] | purge --yes | new-id\n  unverified [--days 21] | verify <mealId|gymId|snap:DATE> [json] | location-log [days] | patterns [--save] | streaks\n  drive-folders | drive-set <json> | pending-deletions [--purge] | deletion-done <recordId>\n  together | exercises [--q text] [--cat legs|mine] [--custom] [--full] | exercise-add <json> | exercise-del <c-id> | templates\n  pantry [--date] | pantry-use --recipe <id> | pantry-use '[[seedOrItemId, amount]]' | pantry-set <json> | pantry-del <itemId>\n  sessions [days] [--full] | session <id> | remove-photo <mealId|gymId|session:id|snap:DATE> [blobId] [--reason R] [--reject]\n  tip "<text>" [--title T] [--url #/x] [--now] | engagement [days] | habits [--save] | adapt [days] (alias habits-explain) | adapt-set <kind> <HH:MM|off> [--reason R] [--days N] | adapt-set clear\n  tick [--peek] [--sids A,B] | tick --mark <user…>   (any command: --user <8-char id from tick> instead of --sid)`)
+    console.log(`Usage: node coach.mjs <cmd> [--sid FIT-…]\n  keys | dump | get <key> | put <key> <json|@file> | del <key>\n  pending | export-blob <id> <out.jpg> [--thumb] | import-image <file> --kind body|food|scan --date YYYY-MM-DD [--pose front] [--drive-id ID --drive-link URL]\n  mark-drive <blobId> <driveFileId> <link> | meal-update <date> <mealId> <json>\n  note <title> <body> [--kind tip|plan|win|warn] | plan <date> <json|@file> | profile-patch <json>\n  summary [--date] | push <title> <body> [--url #/x] | remind [--dry] | compact [--dry] | gc-blobs [--dry] | purge --yes | new-id\n  unverified [--days 21] | verify <mealId|gymId|snap:DATE> [json] | location-log [days] | patterns [--save] | streaks\n  drive-folders | drive-set <json> | pending-deletions [--purge] | deletion-done <recordId>\n  together | exercises [--q text] [--cat legs|mine] [--custom] [--full] | exercise-add <json> | exercise-del <c-id> | templates\n  pantry [--date] | pantry-use --recipe <id> | pantry-use '[[seedOrItemId, amount]]' | pantry-set <json> | pantry-del <itemId>\n  sessions [days] [--full] | session <id> | remove-photo <mealId|gymId|session:id|snap:DATE> [blobId] [--reason R] [--reject]\n  tip "<text>" [--title T] [--url #/x] [--now] | engagement [days] | habits [--save] | adapt [days] (alias habits-explain) | adapt-set <kind> <HH:MM|off> [--reason R] [--days N] | adapt-set clear\n  chat | chat-reply "<text>" [--mood m] [--quiet] | note … [--mood m] [--quiet] | chat-media | export-chat-media <ref> <file> | mark-chat-media <ref> <fileId> <link> | users-scan
+  tick [--peek] [--sids A,B] | tick --mark <user…>   (any command: --user <8-char id from tick> instead of --sid)`)
 }

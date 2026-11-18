@@ -5,6 +5,8 @@ import { ChevronRight, Check, X } from 'lucide-react'
 import { Card, Button, Chip } from './ui'
 import { Fx, type FxName } from './fx'
 import { Avatar } from './avatar'
+import { PeerAvatar, CoachBadge } from './peer-avatar'
+import { openSheet } from '@/lib/sheets'
 import { charSrc } from './char'
 import { cn, coachLabel } from '@/lib/utils'
 import { go, toast } from '@/lib/app'
@@ -38,7 +40,8 @@ export function CoupleBoard({ me, partner, myAvatar }: { me: Share; partner: Sha
       <div className={cn('flex min-w-0 flex-1 flex-col items-center text-center', isMe ? 'pr-1' : 'pl-1')}>
         <div className="relative">
           <AnimatePresence>{crown && <motion.div initial={{ y: -10, opacity: 0, rotate: -20 }} animate={{ y: 0, opacity: 1, rotate: isMe ? -14 : 14 }} exit={{ opacity: 0 }} className="absolute -top-6 left-1/2 z-10 -translate-x-1/2"><Fx name="crown" size={38} /></motion.div>}</AnimatePresence>
-          <ShareAvatar s={s} local={isMe ? { id: myAvatar, sex: s.sex } : undefined} size={74} ring={isMe ? 'var(--move)' : 'var(--violet)'} />
+          {isMe ? <button onClick={() => go('talk')} className="relative block" aria-label="Talk to coach"><ShareAvatar s={s} local={{ id: myAvatar, sex: s.sex }} size={74} ring="var(--move)" /><CoachBadge /></button>
+            : <button onClick={() => openSheet({ kind: 'person', code: s.code })} data-open-person={s.name} className="block" aria-label={`Open ${s.name}`}><PeerAvatar s={s} size={74} ring="var(--violet)" /></button>}
           {s.location?.now && <span className="absolute -bottom-1 -right-1 rounded-full bg-card p-0.5 ring-1 ring-border"><Fx name={LOC[s.location.now][0]} size={22} /></span>}
         </div>
         <div className="mt-1.5 max-w-full truncate text-[15px] font-bold">{isMe ? 'You' : first(s.name)}</div>
@@ -201,9 +204,9 @@ export function FamilyWheel({ name, members, me, selected, onSelect, myAvatar }:
       <div className="flex items-center justify-between px-4"><div className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-muted-foreground"><Fx name="today" size={18} />{name}</div><button onClick={() => go('together')} className="text-[12px] font-semibold text-[var(--gold)]">Manage</button></div>
       <div ref={ref} onScroll={onScroll} className="no-scrollbar flex snap-x snap-mandatory items-end gap-2 overflow-x-auto px-[calc(50%-44px)] pb-2 pt-3">
         {members.map((m) => { const on = m.code === sel; const isMe = m.code === me; return (
-          <button key={m.code} data-code={m.code} onClick={() => { onSelect(m.code); scrollTo(m.code) }} className="flex w-[88px] shrink-0 snap-center flex-col items-center">
+          <button key={m.code} data-code={m.code} onClick={() => { if (on && !isMe) openSheet({ kind: 'person', code: m.code }); else if (on && isMe) go('talk'); onSelect(m.code); scrollTo(m.code) }} className="flex w-[88px] shrink-0 snap-center flex-col items-center">
             <motion.div animate={{ scale: on ? 1 : 0.72, opacity: on ? 1 : 0.6 }} transition={{ type: 'spring', stiffness: 300, damping: 24 }} className="relative">
-              <ShareAvatar s={m} local={isMe ? { id: myAvatar, sex: m.sex } : undefined} size={76} ring={on ? 'var(--gold)' : undefined} />
+              {isMe ? <><ShareAvatar s={m} local={{ id: myAvatar, sex: m.sex }} size={76} ring={on ? 'var(--gold)' : undefined} /><CoachBadge /></> : <PeerAvatar s={m} size={76} ring={on ? 'var(--gold)' : undefined} />}
               {m.streaks && <span className="num absolute -bottom-1 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-full bg-card px-1.5 text-[11px] font-bold ring-1 ring-border"><Fx name="flame" size={14} />{m.streaks.gym.days}</span>}
             </motion.div>
             <span className={cn('mt-2 max-w-full truncate text-[12px]', on ? 'font-bold' : 'text-muted-foreground')}>{isMe ? 'You' : first(m.name)}</span>
@@ -220,9 +223,10 @@ export function MemberCard({ s }: { s: Share }) {
       <Card className="relative overflow-hidden text-center">
         <div className="pointer-events-none absolute -top-16 left-1/2 h-40 w-64 -translate-x-1/2 rounded-full opacity-30 blur-3xl" style={{ background: 'var(--violet)' }} />
         <div className="relative flex flex-col items-center">
-          <ShareAvatar s={s} size={88} ring="var(--violet)" />
+          <button onClick={() => openSheet({ kind: 'person', code: s.code })} data-open-person={s.name} aria-label={`Open ${s.name}`}><PeerAvatar s={s} size={88} ring="var(--violet)" /></button>
           <div className="mt-2 text-[22px] font-bold">{s.name}</div>
           <div className="mt-0.5 flex items-center gap-1.5 text-[12.5px] text-muted-foreground"><Fx name="app" size={18} />{coachLabel(s.coachName)}</div>
+          <div className="mt-3 flex gap-2"><Button size="sm" variant="move" onClick={() => go(`dm?c=${encodeURIComponent(s.code)}`)} data-member-chat>Chat</Button><Button size="sm" variant="secondary" onClick={() => openSheet({ kind: 'person', code: s.code })}>Profile & nudge</Button></div>
           {s.location?.now && <Chip className="mt-2"><span className="flex items-center gap-1"><Fx name={LOC[s.location.now][0]} size={16} />{LOC[s.location.now][1]} since {hm(s.location.since)}</span></Chip>}
         </div>
         {st ? (

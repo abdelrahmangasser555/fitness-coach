@@ -32,6 +32,7 @@ export interface Profile {
   drive?: Record<string, { id: string; link: string }>
   avatar?: string // blob id
   coachName?: string
+  targetWeightKg?: number
   couple?: { code: string; name?: string; sex?: 'male' | 'female'; status: 'pending' | 'active'; since: string; incoming?: boolean }
   family?: { code: string; name?: string; joined: string; owner?: boolean }
   privacy?: { couple?: Privacy; family?: Privacy }
@@ -68,12 +69,12 @@ export interface PlanMeal { slot: string; title: string; items?: string[]; where
 export interface PlanWorkout { kind: 'gym' | 'home' | 'office' | 'rest' | 'walk'; title: string; minutes: number; when?: string; blocks: { name: string; detail: string }[]; note?: string }
 export interface DayPlan { date: string; targets?: Macros; meals: PlanMeal[]; workout?: PlanWorkout; workoutAlt?: PlanWorkout; note?: string; by: 'coach' | 'auto'; updatedAt?: string }
 
-export interface BlobMeta { id: string; kind: 'food' | 'body' | 'scan' | 'gym' | 'profile' | 'pantry'; mime: string; w: number; h: number; bytes: number; chunks: string[]; thumb: string[]; date: string; pose?: string; drive?: { status: 'pending' | 'done'; fileId?: string; link?: string }; createdAt: string; name?: string }
+export interface BlobMeta { id: string; kind: 'food' | 'body' | 'scan' | 'gym' | 'profile' | 'pantry' | 'chat' | 'memory'; mime: string; w: number; h: number; bytes: number; chunks: string[]; thumb: string[]; date: string; pose?: string; drive?: { status: 'pending' | 'done'; fileId?: string; link?: string }; createdAt: string; name?: string }
 export interface BodyDay extends Reviewable { date: string; photos: string[]; weightKg?: number; waistCm?: number; note?: string }
 export interface BodyScan { id: string; date: string; weightKg?: number; bodyFatPct?: number; muscleKg?: number; visceral?: number; waistCm?: number; bmr?: number; waterPct?: number; note?: string; photo?: string }
 export type { Pantry, PantryItem } from './pantry'
 export interface Expense { id: string; date: string; amount: number; cat: 'out' | 'groceries' | 'other'; note?: string }
-export interface CoachNote { id: string; date: string; title: string; body: string; kind?: 'tip' | 'plan' | 'win' | 'warn' }
+export interface CoachNote { id: string; date: string; title: string; body: string; kind?: 'tip' | 'plan' | 'win' | 'warn'; at?: string; mood?: string }
 
 export const K = {
   profile: 'profile',

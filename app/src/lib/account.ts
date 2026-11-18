@@ -41,3 +41,18 @@ export async function requestDeletion() {
   location.hash = '#/today'
   location.reload()
 }
+
+/** Introduce this account to the coach once per device: an RSA-encrypted {sid} record only the coach can read.
+ *  The coach adds it to its user list, so it can file this user's photos into their own Drive folder and deliver
+ *  partner/family notifications to them. (Tests set localStorage fc.nohello=1.) */
+export async function sayHello() {
+  const sid = store.syncId; if (!sid || localStorage.getItem('fc.nohello')) return
+  const lk = `fc.hello.${sid}`; if (localStorage.getItem(lk)) return
+  try {
+    const key = await crypto.subtle.importKey('jwk', COACH_PUB, { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['encrypt'])
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, key, new TextEncoder().encode(JSON.stringify({ sid, at: new Date().toISOString() }))))
+    let bin = ''; ct.forEach((b) => (bin += String.fromCharCode(b)))
+    const res = await fetch(`${BASE}/ops`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ o: 'fc-hello', e: btoa(bin) }) })
+    if (res.ok) localStorage.setItem(lk, new Date().toISOString())
+  } catch { /* try again next launch */ }
+}

@@ -27,6 +27,7 @@ export default function More(props: Props) {
     ['budget', 'budget', 'Budget', 'Food spending vs your monthly plan'],
     ['pantry', 'pantry', 'Pantry & fridge', 'What’s at home, counts, and what mum is cooking'],
     ['together', 'link', 'Couples & family', 'Compete with your partner or family, privately'],
+    ['talk', 'app', 'Talk to your coach', 'Chat in English, Arabic or Franco; replies on the next check'],
     ['coach', 'app', 'Coach notes', 'Plans, tips and wins from your coach'],
     ['settings', 'today', 'Profile & settings', 'Targets, reminders, Sync ID, devices'],
   ]

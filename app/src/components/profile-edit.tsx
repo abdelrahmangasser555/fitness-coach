@@ -39,6 +39,10 @@ export function ProfileEditSheet({ open, onClose, p, onFullSetup }: { open: bool
           <div><Label>Height (cm)</Label><Input inputMode="numeric" value={f.heightCm ?? ''} onChange={num('heightCm')} data-pf="height" /></div>
           <div><Label>Weight (kg)</Label><Input inputMode="decimal" value={f.weightKg ?? ''} onChange={num('weightKg')} data-pf="weight" /></div>
         </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div><Label>Target weight (kg)</Label><Input inputMode="decimal" value={f.targetWeightKg ?? ''} onChange={(e) => up({ targetWeightKg: e.target.value === '' ? undefined : +e.target.value })} data-pf="target" /></div>
+          <div><Label>Coach name</Label><Input value={f.coachName ?? ''} onChange={(e) => up({ coachName: e.target.value.slice(0, 24) || undefined })} placeholder="e.g. Kemo" data-pf="coach" /></div>
+        </div>
         <Label>Goal</Label><textarea value={f.goal} onChange={(e) => up({ goal: e.target.value })} className="min-h-20 w-full rounded-2xl bg-secondary px-4 py-3 text-[15px] outline-none" />
         <Label hint="tap to cycle office → home → off">Your week</Label>
         <div className="grid grid-cols-7 gap-1">

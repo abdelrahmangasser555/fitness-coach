@@ -9,22 +9,25 @@
 import { useSyncExternalStore } from 'react'
 import { get as idbGet, set as idbSet } from 'idb-keyval'
 import { store } from './store'
-import { deriveSpace, encryptJson, decryptJson, shareCode, canonCode, prettyShareCode, validShareCode, validSyncId, newFamilyCode, validFamilyCode, prettyFamilyCode, type Keys } from './crypto'
+import { deriveSpace, encryptJson, decryptJson, encryptBytes, decryptBytes, shareCode, canonCode, prettyShareCode, validShareCode, validSyncId, newFamilyCode, validFamilyCode, prettyFamilyCode, type Keys } from './crypto'
 import { K, today, sumMacros, PRIVACY_DEFAULT, type BodyDay, type DayLog, type DayPlan, type LocDay, type Privacy, type Profile } from './model'
 import { autoTargets, calString, coupleAllowed, currentLoc, mealV, weekScore } from './logic'
 import { streaksNow } from './live'
 import { loadImage } from './hooks'
+import { get as idbGet2, set as idbSet2 } from 'idb-keyval'
 
 const BASE = './.herenow/data'
 type Rec = { id: string; data: { o: string; e: string }; createdAt: string }
 const recKey = (r: Rec) => `${r.createdAt}|${r.id}`
 
-export interface Card { code: string; name: string; sex?: 'male' | 'female'; avatar?: string; coachName?: string; at: string }
+/** A high-resolution avatar stored as encrypted chunks in the `blobs` collection under the owner's card key (512 px). */
+export interface HdRef { chunks: string[]; w: number; h: number; src: string }
+export interface Card { code: string; name: string; sex?: 'male' | 'female'; avatar?: string; avatarHd?: HdRef; coachName?: string; at: string }
 export interface Share {
-  v: 1; code: string; name: string; sex?: 'male' | 'female'; avatar?: string; coachName?: string; at: string; date: string
+  v: 1; code: string; name: string; sex?: 'male' | 'female'; avatar?: string; avatarHd?: HdRef; coachName?: string; at: string; date: string
   shares: Privacy
   streaks?: { gym: { days: number; alive: boolean; atRisk: boolean; best: number; doneToday: boolean }; snap: { days: number; best: number; doneToday: boolean }; food: { weeks: number; best: number; atRisk: boolean }; week: { start: string; gym: number; snap: number; food: number; score: number } }
-  gym?: { cal: string; week: number; active: boolean }
+  gym?: { cal: string; week: number; active: boolean; since?: string; title?: string; place?: string }
   food?: { kcal: number; target: number; protein: number; proteinTarget: number; meals: { t: string; k?: number; v: string; s: string }[] }
   snaps?: { last?: string; thumb?: string; count: number }
   weight?: { now?: number; start?: number; change?: number }
@@ -33,7 +36,7 @@ export interface Share {
 export interface Req { from: string; name: string; sex?: 'male' | 'female'; type: 'couple'; at: string }
 
 // ---------------- encrypted shared spaces ----------------
-type Space = { id: string; keys: Keys; entries: Record<string, { v: unknown; t: string }>; top: string }
+export type Space = { id: string; keys: Keys; entries: Record<string, { v: unknown; t: string }>; top: string }
 const spaces = new Map<string, Space>()
 let version = 0
 ;(globalThis as unknown as { __fcSpaces: unknown }).__fcSpaces = spaces
@@ -41,7 +44,7 @@ const listeners = new Set<() => void>()
 const emit = () => { version++; listeners.forEach((f) => f()) }
 export const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f) } }
 
-async function space(label: string, secret: string): Promise<Space> {
+export async function space(label: string, secret: string): Promise<Space> {
   const id = `${label}:${canonCode(secret)}`
   const have = spaces.get(id); if (have) return have
   const keys = await deriveSpace(label, secret)
@@ -49,7 +52,7 @@ async function space(label: string, secret: string): Promise<Space> {
   const sp: Space = { id, keys, entries: saved?.entries ?? {}, top: saved?.top ?? '' }
   spaces.set(id, sp); return sp
 }
-const val = <T,>(sp: Space | undefined, k: string) => (sp?.entries[k]?.v ?? undefined) as T | undefined
+export const val = <T,>(sp: Space | undefined, k: string) => (sp?.entries[k]?.v ?? undefined) as T | undefined
 
 let scanning: Promise<void> | null = null
 /** One pass over new "ops" records for every open space (full history for spaces opened for the first time). */
@@ -80,7 +83,7 @@ async function doScan() {
   for (const sp of list) { if (newTop > sp.top) sp.top = newTop; await idbSet(`sp:${sp.keys.owner}`, { entries: sp.entries, top: sp.top }) }
   emit()
 }
-async function putSpace(sp: Space, k: string, v: unknown) {
+export async function putSpace(sp: Space, k: string, v: unknown) {
   const e = await encryptJson(sp.keys.key, { k, v, ts: Date.now(), d: store.device })
   if (e.length > 15200) throw new Error('Shared snapshot too large')
   const res = await fetch(`${BASE}/ops`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ o: sp.keys.owner, e }) })
@@ -90,6 +93,31 @@ async function putSpace(sp: Space, k: string, v: unknown) {
   await idbSet(`sp:${sp.keys.owner}`, { entries: sp.entries, top: sp.top })
   emit()
 }
+
+/** Upload bytes into the blobs collection, encrypted with a shared space's key (10.8 KB chunks, 4 in parallel). */
+export async function putSpaceBytes(sp: Space, bytes: Uint8Array, onProgress?: (p: number) => void): Promise<string[]> {
+  const CH = 10800; const n = Math.ceil(bytes.length / CH); const ids: string[] = new Array(n); let done = 0
+  const queue = Array.from({ length: n }, (_, i) => i)
+  const worker = async () => { while (queue.length) { const i = queue.shift()!
+    const e = await encryptBytes(sp.keys.key, bytes.subarray(i * CH, (i + 1) * CH)); let ok = false
+    for (let t = 0; t < 4 && !ok; t++) { const res = await fetch(`${BASE}/blobs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ o: sp.keys.owner, e }) })
+      if (res.ok) { ids[i] = ((await res.json()) as { record: Rec }).record.id; ok = true } else await new Promise((r) => setTimeout(r, 800 * (t + 1))) }
+    if (!ok) throw new Error('Upload failed, check your connection'); onProgress?.(++done / n) } }
+  await Promise.all([worker(), worker(), worker(), worker()]); return ids
+}
+const byteCache = new Map<string, string>()
+/** Download + decrypt chunks of a shared-space blob; returns an object URL (cached in memory and IndexedDB). */
+export async function spaceBlobUrl(sp: Space, chunks: string[], mime = 'image/jpeg'): Promise<string> {
+  const ck = chunks[0] + ':' + chunks.length; const hit = byteCache.get(ck); if (hit) return hit
+  let bytes = await idbGet2<Uint8Array>(`sb:${ck}`)
+  if (!bytes) {
+    const parts = await Promise.all(chunks.map(async (id) => { const res = await fetch(`${BASE}/blobs/${id}`); if (!res.ok) throw new Error('Media unavailable'); return decryptBytes(sp.keys.key, ((await res.json()) as { record: Rec }).record.data.e) }))
+    bytes = new Uint8Array(parts.reduce((a, p) => a + p.length, 0)); let o = 0; for (const p of parts) { bytes.set(p, o); o += p.length }
+    void idbSet2(`sb:${ck}`, bytes).catch(() => {})
+  }
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime })); byteCache.set(ck, url); return url
+}
+export async function cardSpace(code: string) { return space('card', code) }
 
 // ---------------- identity ----------------
 let myCode: string | null = null
@@ -123,6 +151,20 @@ async function tinyImage(id: string | undefined, px: number, q = 0.7) {
 }
 
 // ---------------- what I share ----------------
+/** Publish my avatar at 512 px under my card key once per avatar (cached in localStorage). */
+async function hdAvatar(p: Profile, code: string): Promise<HdRef | undefined> {
+  if (!p.avatar) return undefined
+  const lk = `fc.avhd.${code}`; try { const c = JSON.parse(localStorage.getItem(lk) || 'null') as HdRef | null; if (c && c.src === p.avatar) return c } catch { /* ignore */ }
+  try {
+    const url = await loadImage(p.avatar, 'full'); if (!url) return undefined
+    const img = new Image(); img.src = url; await img.decode()
+    const s = Math.min(1, 512 / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s)
+    const ctx = c.getContext('2d')!; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, 0, 0, c.width, c.height)
+    const blob: Blob = await new Promise((r) => c.toBlob((b) => r(b!), 'image/jpeg', 0.86))
+    const chunks = await putSpaceBytes(await space('card', code), new Uint8Array(await blob.arrayBuffer()))
+    const ref: HdRef = { chunks, w: c.width, h: c.height, src: p.avatar }; localStorage.setItem(lk, JSON.stringify(ref)); return ref
+  } catch { return undefined }
+}
 export function privacyOf(p: Profile | undefined, mode: 'couple' | 'family'): Privacy { return { ...PRIVACY_DEFAULT[mode], ...(p?.privacy?.[mode] || {}) } }
 /** Everything I'd share under a privacy setting, without images (sync, also used for "my" side of the couple view). */
 export function shareCore(p: Profile, code: string, pr: Privacy): Share {
@@ -136,7 +178,8 @@ export function shareCore(p: Profile, code: string, pr: Privacy): Share {
     const ws = weekScore({ today: t, start: t, day: (d) => store.get<DayLog>(K.day(d)), body: (d) => store.get<BodyDay>(K.body(d)), kcalTarget: kcalT })
     out.streaks = { gym: { days: st.gym.days, alive: st.gym.alive, atRisk: st.gym.atRisk, best: st.gym.best, doneToday: st.gym.doneToday }, snap: { days: st.snap.days, best: st.snap.best, doneToday: st.snap.doneToday }, food: { weeks: st.food.weeks, best: st.food.best, atRisk: st.food.atRisk }, week: ws }
   }
-  if (pr.gym) { const cal = calString(st.gym.cal, t); out.gym = { cal, week: [...cal.slice(-7)].filter((c) => c === 'v').length, active: !!store.get(K.active) || !!(day?.gym ?? []).find((g) => !g.endedAt && Date.now() - new Date(g.at).getTime() < 4 * 3600_000) } }
+  if (pr.gym) { const cal = calString(st.gym.cal, t); const act = store.get<{ id: string; startedAt: string } | null>(K.active); const ses = act ? store.get<{ title?: string; place?: string }>(K.session(act.id)) : undefined
+    out.gym = { cal, week: [...cal.slice(-7)].filter((c) => c === 'v').length, active: !!act || !!(day?.gym ?? []).find((g) => !g.endedAt && Date.now() - new Date(g.at).getTime() < 4 * 3600_000), ...(act ? { since: act.startedAt, title: ses?.title, place: ses?.place } : {}) } }
   if (pr.food) {
     const m = sumMacros(day?.meals ?? []); const tp = store.get<DayPlan>(K.plan(t))?.targets
     out.food = { kcal: Math.round(m.kcal), target: tp?.kcal ?? base, protein: Math.round(m.protein), proteinTarget: tp?.protein ?? p.targets?.protein ?? autoTargets(p).protein, meals: (day?.meals ?? []).slice(-8).map((x) => ({ t: x.title.slice(0, 40), k: x.kcal, v: mealV(x), s: x.slot ?? '' })) }
@@ -151,7 +194,7 @@ export const ALL_ON: Privacy = { streaks: true, gym: true, food: true, location:
 async function buildShare(mode: 'couple' | 'family'): Promise<Share | null> {
   const p = prof(); const code = await getMyCode(); if (!p || !code) return null
   const out = shareCore(p, code, privacyOf(p, mode))
-  out.avatar = await tinyImage(p.avatar, 72)
+  out.avatar = await tinyImage(p.avatar, 96, 0.8); out.avatarHd = await hdAvatar(p, code)
   if (out.snaps) { const withPh = store.keysWithPrefix('body:').map((k) => store.get<BodyDay>(k)!).filter((b) => b?.photos?.length); out.snaps.thumb = await tinyImage(withPh[withPh.length - 1]?.photos[0], 120, 0.6) }
   return out
 }
@@ -172,9 +215,10 @@ export async function tick(force = false) {
   const couple = p.couple ? await space('circle', coupleSecret(code, p.couple.code)) : null
   const pcard = p.couple ? await space('card', p.couple.code) : null
   const fam = p.family ? await space('circle', p.family.code) : null
+  for (const f of hooks.pre) await f().catch(() => {})
   await scan()
   // public card
-  await publish(card, 'card', { code, name: p.name || 'Me', sex: p.sex, coachName: p.coachName, avatar: await tinyImage(p.avatar, 72), at: new Date().toISOString() } satisfies Card, 600_000, force)
+  await publish(card, 'card', { code, name: p.name || 'Me', sex: p.sex, coachName: p.coachName, avatar: await tinyImage(p.avatar, 96, 0.8), avatarHd: await hdAvatar(p, code), at: new Date().toISOString() } satisfies Card, 600_000, force)
   // couple: becomes active once the partner's share shows up (they accepted or linked back)
   if (couple && p.couple) {
     const theirs = val<Share | null>(couple, `share:${p.couple.code}`)
@@ -183,9 +227,13 @@ export async function tick(force = false) {
     void pcard
   }
   if (fam && p.family) { const mine = await buildShare('family'); if (mine) await publish(fam, `share:${code}`, mine, 120_000, force) }
+  for (const f of hooks.post) await f().catch(() => {})
 }
+/** Extension points used by peers.ts (open DM spaces before a scan, check for new kisses/messages after). */
+export const hooks: { pre: (() => Promise<void>)[]; post: (() => Promise<void>)[] } = { pre: [], post: [] }
 let timer: number | undefined
 export function startTogether() {
+  ;(globalThis as unknown as { __fcTick: unknown }).__fcTick = tick
   if (timer) return
   const run = () => { if (document.visibilityState === 'visible') void tick().catch(() => {}) }
   setTimeout(run, 2500); timer = window.setInterval(run, 30_000)
@@ -288,4 +336,7 @@ function compute(): TogetherView {
 const getSnap = () => { const sv = store.getVersion(); if (!cache || cache.v !== version || cache.sv !== sv) cache = { v: version, sv, view: compute() }; return cache.view }
 export function useTogether() { useSyncExternalStore(store.subscribe, store.getVersion); return useSyncExternalStore(subscribe, getSnap) }
 /** Kick off the code derivation so views can render it. */
+export function myCodeSync() { return codeFor === store.syncId ? myCode : null }
+export function spaceSync(label: string, secret: string) { return spaces.get(`${label}:${canonCode(secret)}`) }
+export const emitSpaces = () => emit()
 export async function warmCode() { await getMyCode(); emit() }

@@ -23,6 +23,12 @@ import SnapReview from '@/screens/SnapReview'
 import Streaks from '@/screens/Streaks'
 import Together from '@/screens/Together'
 import Calendar from '@/screens/Calendar'
+import Chat from '@/screens/Chat'
+import Talk from '@/screens/Talk'
+import Memories from '@/screens/Memories'
+import { PersonSheet } from '@/components/person-sheet'
+import { PeerLive } from '@/components/peer-live'
+import { sayHello } from '@/lib/account'
 import { PENDING, importShared } from '@/lib/workouts'
 import { startTogether } from '@/lib/together'
 import { ensureMorning, refreshPatterns } from '@/lib/live'
@@ -38,7 +44,9 @@ const NAV = [
   { path: 'progress', label: 'Progress', Icon: IcProgress, color: 'var(--violet)' },
   { path: 'more', label: 'More', Icon: IcMore, color: 'var(--gold)' },
 ]
-const MORE_PATHS = ['more', 'budget', 'pantry', 'coach', 'settings', 'together', 'calendar']
+const MORE_PATHS = ['more', 'budget', 'pantry', 'coach', 'settings', 'together', 'calendar', 'talk']
+/** Full-screen pages without the bottom nav (chat-style). */
+const FULL: Record<string, React.ComponentType> = { dm: Chat, talk: Talk, memories: Memories }
 
 export default function App() {
   const [sid, setSid] = useState<string | null>(() => localStorage.getItem('fc.sid'))
@@ -52,6 +60,8 @@ export default function App() {
   useStoreVersion()
   const profile = useProfile()
   useEffect(() => { bindToast(setToast); bindSheets(setSheet) }, [])
+  // leaving a screen closes the person drawer (it is not tied to a route)
+  useEffect(() => { const f = () => setSheet((s) => (s?.kind === 'person' ? null : s)); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
   useEffect(() => applyTheme(theme), [theme])
 
   // #/join/FIT-XXXX-XXXX-XXXX deep link (works on first load and while open)
@@ -90,7 +100,7 @@ export default function App() {
   useEffect(() => {
     if (!sid || !ready || !synced || !profile?.onboarded) return
     const run = () => { void ensureMorning().then(() => refreshPatterns(store.get('profile'))) }
-    run(); startTogether(); const t = setInterval(run, 5 * 60_000); return () => clearInterval(t)
+    run(); startTogether(); void sayHello(); const t = setInterval(run, 5 * 60_000); return () => clearInterval(t)
   }, [sid, ready, synced, profile?.onboarded])
   // handle action query params from notifications / shortcuts
   useEffect(() => {
@@ -127,6 +137,8 @@ export default function App() {
   const active = MORE_PATHS.includes(route.path) ? 'more' : ({ gym: 'train', streaks: 'today', snaps: 'progress' } as Record<string, string>)[route.path] ?? route.path
   const Screen = ({ today: Today, food: Food, train: Train, progress: Progress, snaps: SnapReview, streaks: Streaks, together: Together, calendar: Calendar } as Record<string, unknown>)[route.path] as React.ComponentType<any> ?? More
   const st = store.status
+  const Full = FULL[route.path]
+  if (Full) return (<><Full /><PeerLive /><PersonSheet code={sheet?.kind === 'person' ? sheet.code : null} onClose={() => setSheet(null)} /><BodyPhotoSheet open={sheet?.kind === 'photo'} onClose={() => setSheet(null)} /><Toast msg={toastMsg} /></>)
 
   return (
     <div className="min-h-dvh md:flex">
@@ -170,7 +182,9 @@ export default function App() {
       <BodyPhotoSheet open={sheet?.kind === 'photo'} onClose={() => setSheet(null)} date={sheet?.kind === 'photo' ? sheet.date : undefined} />
       <ScanSheet open={sheet?.kind === 'scan'} onClose={() => setSheet(null)} />
       <WorkoutSheet open={sheet?.kind === 'workout'} onClose={() => setSheet(null)} session={sheet?.kind === 'workout' ? sheet.session : null} date={sheet?.kind === 'workout' ? sheet.date : undefined} />
-      <StartTrainingSheet open={sheet?.kind === 'train'} onClose={() => setSheet(null)} />
+      <StartTrainingSheet open={sheet?.kind === 'train'} today={sheet?.kind === 'train' && !!sheet.today} onClose={() => setSheet(null)} />
+      <PersonSheet code={sheet?.kind === 'person' ? sheet.code : null} onClose={() => setSheet(null)} />
+      <PeerLive />
       <Toast msg={toastMsg} />
     </div>
   )

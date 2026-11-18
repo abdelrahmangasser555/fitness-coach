@@ -1,6 +1,28 @@
 // Upload and read private media. Bytes go to S3 (or the local adapter). Firestore only stores the key.
 import { idToken } from './firebase'
 
+/** Real content type from the first bytes, so S3 serves photos, videos and voice notes with the right
+ *  Content-Type (iOS Safari will not play `application/octet-stream` in <video>/<audio>). */
+export function sniff(b: Uint8Array): { type: string; ext: string } {
+  const at = (i: number, ...xs: number[]) => xs.every((x, j) => b[i + j] === x)
+  const ascii = (i: number, n: number) => String.fromCharCode(...b.slice(i, i + n))
+  if (at(0, 0xff, 0xd8, 0xff)) return { type: 'image/jpeg', ext: 'jpg' }
+  if (at(0, 0x89, 0x50, 0x4e, 0x47)) return { type: 'image/png', ext: 'png' }
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') return { type: 'image/webp', ext: 'webp' }
+  if (at(0, 0x1a, 0x45, 0xdf, 0xa3)) {
+    // WebM: video if a video track codec id appears in the header, otherwise a voice note.
+    const head = ascii(0, Math.min(b.length, 4096))
+    return /V_VP8|V_VP9|V_AV1|V_MPEG4/.test(head) ? { type: 'video/webm', ext: 'webm' } : { type: 'audio/webm', ext: 'weba' }
+  }
+  if (ascii(4, 4) === 'ftyp') {
+    const brand = ascii(8, 4)
+    return /M4A|M4B/.test(brand) ? { type: 'audio/mp4', ext: 'm4a' } : { type: 'video/mp4', ext: 'mp4' }
+  }
+  if (ascii(0, 4) === 'OggS') return { type: 'audio/ogg', ext: 'ogg' }
+  if (at(0, 0xff, 0xf1) || at(0, 0xff, 0xf9)) return { type: 'audio/aac', ext: 'aac' }
+  return { type: 'application/octet-stream', ext: 'bin' }
+}
+
 type Signed = { url: string; expires: string }
 const cache = new Map<string, Signed>()
 

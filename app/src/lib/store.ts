@@ -3,7 +3,7 @@
 // Every subcollection document is `{ value, updatedAt }` so arrays (meals, notes, expenses) survive as values.
 import { doc, collection, onSnapshot, setDoc, deleteDoc, getDoc, type Unsubscribe } from 'firebase/firestore'
 import { auth, db } from './firebase'
-import { signedUrl, uploadMedia } from './media-store'
+import { signedUrl, sniff, uploadMedia } from './media-store'
 import { shareCode } from './crypto'
 
 type Entry = { v: unknown; t: string; pending?: boolean }
@@ -190,8 +190,9 @@ class Store {
 
   async putBytes(bytes: Uint8Array, onProgress?: (p: number) => void): Promise<string[]> {
     if (!this.syncId) throw new Error('No profile open')
-    const path = `users/${this.syncId}/media/${crypto.randomUUID()}.bin`
-    await uploadMedia(path, bytes, 'application/octet-stream', onProgress)
+    const { type, ext } = sniff(bytes)
+    const path = `users/${this.syncId}/media/${crypto.randomUUID()}.${ext}`
+    await uploadMedia(path, bytes, type, onProgress)
     return [path]
   }
   async getBytes(ids: string[]): Promise<Uint8Array> {

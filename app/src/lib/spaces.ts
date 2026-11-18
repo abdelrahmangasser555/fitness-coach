@@ -3,7 +3,7 @@
 // training ring shows up without waiting for a poll. Membership is enforced by security rules.
 import { arrayRemove, arrayUnion, collection, deleteDoc, doc, getDoc, onSnapshot, setDoc, updateDoc, type Unsubscribe } from 'firebase/firestore'
 import { auth, db, idToken } from './firebase'
-import { signedUrl, uploadMedia } from './media-store'
+import { signedUrl, sniff, uploadMedia } from './media-store'
 import { canonCode } from './crypto'
 import { store } from './store'
 
@@ -286,12 +286,12 @@ const byteCache = new Map<string, string>()
 export async function putSpaceBytes(sp: Space, bytes: Uint8Array, onProgress?: (p: number) => void): Promise<string[]> {
   if (sp.kind === 'thread') await ensureThread(sp)
   const id = crypto.randomUUID()
-  const ext = bytes[0] === 0xff ? 'jpg' : 'bin'
+  const { type, ext } = sniff(bytes)
   const path = sp.kind === 'card' ? `shared/cards/${sp.docId}/avatar/${id}.${ext}`
     : sp.kind === 'thread' ? `shared/threads/${sp.docId}/media/${id}.${ext}`
     : sp.kind === 'family' ? `shared/families/${sp.docId}/media/${id}.${ext}`
     : `shared/groups/${sp.docId}/media/${id}.${ext}`
-  await uploadMedia(path, bytes, ext === 'jpg' ? 'image/jpeg' : 'application/octet-stream', onProgress)
+  await uploadMedia(path, bytes, type, onProgress)
   return [path]
 }
 export async function spaceBlobUrl(_sp: Space, chunks: string[], mime = 'image/jpeg'): Promise<string> {

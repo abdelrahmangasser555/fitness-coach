@@ -4,10 +4,31 @@
       "collectionGroup": "users",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "signal.open", "order": "ASCENDING" },
-        { "fieldPath": "signal.at", "order": "DESCENDING" }
+        {
+          "fieldPath": "signal.open",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "signal.at",
+          "order": "DESCENDING"
+        }
       ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    {
+      "collectionGroup": "requests",
+      "fieldPath": "fromUid",
+      "indexes": [
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION"
+        },
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION_GROUP"
+        }
+      ]
+    }
+  ]
 }

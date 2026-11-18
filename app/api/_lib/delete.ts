@@ -12,15 +12,20 @@ async function dropUid(col: string, uid: string, profileKey: 'couple' | 'family'
     for (const r of roles?.docs || []) await r.ref.set({ kicked: true, admin: false, plays: false, uid }, { merge: true })
     await d.ref.update({ memberUids: FieldValue.arrayRemove(uid), adminUids: FieldValue.arrayRemove(uid) }).catch(() => {})
     const left = ((d.data().memberUids as string[]) || []).filter((x) => x !== uid && !String(x).startsWith('legacy:'))
+    if (!left.length && !((d.data().memberUids as string[]) || []).some((x) => String(x).startsWith('legacy:'))) { await dropSpace(col, d.ref); continue }
+    // Only a couple ends when one side leaves. Families and groups carry on for everyone else.
+    if (profileKey !== 'couple') continue
     for (const other of left) {
-      const o = await db.doc(`users/${other}`).get()
-      const profile = o.data()?.profile
-      if (!profile) continue
-      if (profileKey === 'groups') profile.groups = (profile.groups || []).filter((g: { code?: string }) => canon(g.code || '') !== canon(d.id))
-      else delete profile[profileKey]
-      await o.ref.set({ profile }, { merge: true })
+      // merge:true would keep the nested key, so delete the field explicitly.
+      await db.doc(`users/${other}`).update({ 'profile.couple': FieldValue.delete() }).catch(() => {})
     }
   }
+}
+/** Last member left: delete the space doc, its subcollections and its shared media in S3. */
+async function dropSpace(col: string, ref: ReturnType<typeof db.doc>) {
+  const { deletePrefix } = await import('./media.ts')
+  await deletePrefix(`shared/${col}/${ref.id}/`).catch(() => {})
+  await db.recursiveDelete(ref).catch(() => {})
 }
 const canon = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '')
 
@@ -31,10 +36,17 @@ export async function deleteAccount(uid: string) {
   await dropUid('families', uid, 'family')
   await dropUid('groups', uid, 'groups')
   const threads = await db.collection('threads').where('memberUids', 'array-contains', uid).get()
-  for (const t of threads.docs) await t.ref.update({ memberUids: FieldValue.arrayRemove(uid) }).catch(() => {})
+  for (const t of threads.docs) {
+    const rest = ((t.data().memberUids as string[]) || []).filter((x) => x !== uid)
+    // Nobody else can read it any more (or the other side is already gone): remove the chat and its media.
+    if (!rest.length || !(await Promise.all(rest.map((x) => x.startsWith('legacy:') ? true : authAdmin.getUser(x).then(() => true, () => false)))).some(Boolean)) await dropSpace('threads', t.ref)
+    else await t.ref.update({ memberUids: FieldValue.arrayRemove(uid) }).catch(() => {})
+  }
   if (code) {
     const card = canon(code)
     await db.doc(`cards/${card}`).delete().catch(() => {})
+    const { deletePrefix: dropMedia } = await import('./media.ts')
+    await dropMedia(`shared/cards/${card}/`).catch(() => {})
     const reqs = await db.collection(`inboxes/${card}/requests`).get().catch(() => null)
     for (const r of reqs?.docs || []) await r.ref.delete()
     const sent = await db.collectionGroup('requests').where('fromUid', '==', uid).get().catch(() => null)

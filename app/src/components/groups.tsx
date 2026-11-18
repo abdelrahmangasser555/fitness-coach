@@ -12,6 +12,7 @@ import { PeerAvatar } from './peer-avatar'
 import { cn } from '@/lib/utils'
 import { go, toast, useProfile } from '@/lib/app'
 import { openSheet } from '@/lib/sheets'
+import { openViewer } from '@/lib/viewer'
 import { closeCtx, openCtx, setCtx, useCtxSheet, type CtxSheet } from '@/lib/ctx'
 import { createFamily, familyInviteLink, joinFamily, leaveFamily, linkPartner, peekFamily, unlinkPartner, useTogether, type Share } from '@/lib/together'
 import { GROUP_ICONS, TIERS, TIER_LABEL, createGroup, groupImage, groupInviteLink, joinGroup, leaveGroup, peekGroup, rank, removeMember, setRole, updateGroup, useGroup, type GroupIcon, type GroupView, type Member, type Tier } from '@/lib/groups'
@@ -24,8 +25,10 @@ export const groupIconSrc = (n: string, size = 96) => files[`../assets/groups/g-
 export const tierSrc = (t: Tier, size = 40) => files[`../assets/groups/tier-${t.toLowerCase()}-${size > 48 ? 192 : 96}.webp`]
 const first = (n?: string) => (n || '').split(' ')[0] || 'Member'
 
-export function GroupPic({ g, size = 56, gray, className }: { g: Pick<GroupView, 'image' | 'icon'>; size?: number; gray?: boolean; className?: string }) {
-  return <img src={g.image || groupIconSrc(g.icon, size)} alt="" draggable={false} className={cn('shrink-0 select-none rounded-full object-cover', className)} style={{ width: size, height: size, filter: gray ? 'grayscale(1)' : undefined }} />
+export function GroupPic({ g, size = 56, gray, className }: { g: { image?: string; icon: GroupIcon; name?: string }; size?: number; gray?: boolean; className?: string }) {
+  const src = g.image || groupIconSrc(g.icon, size)
+  const open = (e: React.MouseEvent) => { if (!g.image) return; e.stopPropagation(); openViewer([{ full: g.image, name: g.name || 'Group', at: 'Group photo' }], 0, (e.currentTarget as HTMLElement).getBoundingClientRect()) }
+  return <img src={src} alt="" draggable={false} onClick={g.image ? open : undefined} className={cn('shrink-0 select-none rounded-full object-cover', g.image && 'cursor-zoom-in', className)} style={{ width: size, height: size, filter: gray ? 'grayscale(1)' : undefined }} />
 }
 /** C/B/A tiers are pictures only (bronze, silver, gold); S shows its letter. */
 export function TierEmblem({ tier, size = 34, showLabel }: { tier: Tier; size?: number; showLabel?: boolean }) {

@@ -5,8 +5,9 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { MessageCircle, Camera, Heart, ChevronRight, Check, Mic, Image as ImageIcon, Video } from 'lucide-react'
 import { Sheet } from './ui'
 import { Fx, type FxName } from './fx'
-import { PeerAvatar, trainingOf, useNow } from './peer-avatar'
+import { PeerAvatar, trainingOf, useHdAvatar, useNow } from './peer-avatar'
 import { go, toast } from '@/lib/app'
+import { openViewer } from '@/lib/viewer'
 import { coachLabel, cn } from '@/lib/utils'
 import { feedback } from '@/lib/feedback'
 import { sendKiss, sendNudge, usePeer, useThread, type Msg } from '@/lib/peers'
@@ -18,7 +19,7 @@ const ago = (iso: string) => { const m = Math.round((Date.now() - Date.parse(iso
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
 export function PersonSheet({ code, onClose }: { code: string | null; onClose: () => void }) {
-  const peer = usePeer(code); const th = useThread(code); const s = peer?.share
+  const peer = usePeer(code); const th = useThread(code); const s = peer?.share; const hd = useHdAvatar(s)
   const [burst, setBurst] = useState(0); const [busy, setBusy] = useState<string | null>(null)
   const tr = trainingOf(s); const now = useNow(tr ? 1000 : 60_000)
   const first = (peer?.name || 'them').split(' ')[0]; const accent = peer?.couple ? 'var(--move)' : 'var(--violet)'
@@ -34,7 +35,7 @@ export function PersonSheet({ code, onClose }: { code: string | null; onClose: (
         {/* who + now */}
         <div className="flex items-center gap-4">
           <div className="relative">
-            <PeerAvatar s={s} size={84} ring={accent} flat />
+            <button type="button" aria-label={`Photo of ${peer.name}`} onClick={(e) => { if (!hd && !s?.avatar) return; openViewer([{ full: hd || s?.avatar, thumb: s?.avatar, name: peer.name, at: s?.at }], 0, e.currentTarget.getBoundingClientRect()) }}><PeerAvatar s={s} size={84} ring={accent} flat /></button>
             <AnimatePresence>{burst > 0 && [...Array(8)].map((_, i) => <motion.span key={`${burst}-${i}`} className="pointer-events-none absolute left-8 top-6 text-[20px]" initial={{ opacity: 1, y: 0, x: 0, scale: 0.6 }} animate={{ opacity: 0, y: -100 - (i % 3) * 25, x: (i - 4) * 16, scale: 1.3 }} exit={{ opacity: 0 }} transition={{ duration: 1.3 }}>💗</motion.span>)}</AnimatePresence>
           </div>
           <div className="min-w-0 flex-1">

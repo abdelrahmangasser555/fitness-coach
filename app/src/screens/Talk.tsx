@@ -5,12 +5,12 @@ import { NotebookPen, Images, PenLine, Bell } from 'lucide-react'
 import { openSheet } from '@/lib/sheets'
 import { feedback } from '@/lib/feedback'
 import { store } from '@/lib/store'
-import { ChatShell, MessageList, Bubble, DayDivider, Lightbox, Composer, isRtl } from '@/components/chat'
+import { ChatShell, MessageList, Bubble, DayDivider, Composer, isRtl } from '@/components/chat'
 import { Mascot } from '@/components/mascot'
 import { nextCoachRun } from '@/components/coach-timer'
 import { Thumb } from '@/components/sheets'
 import { Sheet } from '@/components/ui'
-import { useKey, loadImage } from '@/lib/hooks'
+import { useKey } from '@/lib/hooks'
 import { go, toast, useProfile } from '@/lib/app'
 import { K } from '@/lib/model'
 import { coachLabel } from '@/lib/utils'
@@ -25,7 +25,7 @@ const MOOD_LABEL: Record<string, string> = { happy: 'Happy', proud: 'Proud', thi
 
 export default function Talk() {
   const p = useProfile(); const { msgs, unread } = useCoachChat(); const eta = useCoachEta()
-  const name = coachLabel(p?.coachName); const [busy, setBusy] = useState<string | null>(null); const [box, setBox] = useState<string | null>(null); const [media, setMedia] = useState(false); const [notesOpen, setNotesOpen] = useState(false)
+  const name = coachLabel(p?.coachName); const [busy, setBusy] = useState<string | null>(null); const [media, setMedia] = useState(false); const [notesOpen, setNotesOpen] = useState(false)
   useEffect(() => { if (unread) void markCoachRead() }, [unread])
   const last = msgs[msgs.length - 1]; const waiting = last?.from === 'me'
   const run = async (l: string, f: () => Promise<unknown>) => { setBusy(l); try { await f(); feedback('send') } catch (e) { feedback('error'); toast((e as Error).message) } finally { setBusy(null) } }
@@ -55,18 +55,17 @@ export default function Talk() {
               </div>
             ) : (
               <Bubble mine at={m.at} tail={tail} wide={!!m.image} reaction={reactionOf(m.id)}>
-                {m.image && <button onClick={async () => setBox((await loadImage(m.image!, 'full')) ?? null)} className="block w-[230px] overflow-hidden rounded-[18px]"><Thumb id={m.image} className="h-auto max-h-80 w-full" /></button>}
+                {m.image && <Thumb id={m.image} view={{ name, at: m.at, items: mine.map((x) => ({ id: x.image, name, at: x.at })) }} className="block w-[230px] overflow-hidden rounded-[18px]" />}
                 {m.text && <div dir={isRtl(m.text) ? 'rtl' : 'auto'} className={m.image ? 'px-2 pt-1' : 'whitespace-pre-wrap break-words'}>{m.text}</div>}
               </Bubble>)}
           </div> })}
         {waiting && <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} data-respond-notice className="my-3 flex items-center justify-center gap-2 text-[12.5px] text-muted-foreground"><Mascot mood="thinking" size={28} />{name} will respond within {eta} minute{eta === 1 ? '' : 's'}</motion.div>}
       </MessageList>
-      <Lightbox url={box} onClose={() => setBox(null)} />
       <Sheet open={notesOpen} onClose={() => setNotesOpen(false)} tall title={<span className="flex items-center gap-2"><NotebookPen size={20} />Notes from {name}</span>}>
         <NotesByDay notes={notes} />
       </Sheet>
       <Sheet open={media} onClose={() => setMedia(false)} tall title="Photos you sent">
-        <div className="grid grid-cols-3 gap-1.5 pb-4">{mine.map((m) => <button key={m.id} onClick={async () => setBox((await loadImage(m.image!, 'full')) ?? null)} className="aspect-square overflow-hidden rounded-xl"><Thumb id={m.image} className="h-full w-full" /></button>)}</div>
+        <div className="grid grid-cols-3 gap-1.5 pb-4">{mine.map((m) => <Thumb key={m.id} id={m.image} view={{ name, at: m.at, items: mine.map((x) => ({ id: x.image, name, at: x.at })) }} className="aspect-square overflow-hidden rounded-xl" />)}</div>
       </Sheet>
     </ChatShell>
   )

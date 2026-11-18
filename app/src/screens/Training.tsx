@@ -12,6 +12,7 @@ import { useKey, saveImage } from '@/lib/hooks'
 import { store } from '@/lib/store'
 import { go, toast, updateDay } from '@/lib/app'
 import { K, type FoodEntry, type WorkoutLog, type GymCheckin } from '@/lib/model'
+import { adjustRest } from '@/lib/game'
 import { templates, saveTemplate } from '@/lib/workouts'
 import { exById, exLog, sessionStats, toTemplateItem, workoutById, type ActiveTraining, type ExLog, type Exercise, type SetLog, type TrainingSession } from '@/lib/training'
 import { cn } from '@/lib/utils'
@@ -36,7 +37,8 @@ export default function Training() {
   const [, tick] = useState(0)
   useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(t) }, [])
   const [cur, setCur] = useState<number | null>(null)
-  const [rest, setRest] = useState<{ until: number; total: number } | null>(null)
+  const savedRests = useKey<Record<string, number>>(K.rest) || {}
+  const [rest, setRest] = useState<{ until: number; total: number; note?: string } | null>(null)
   const [hold, setHold] = useState<{ e: number; k: number; until: number } | null>(null)
   const [video, setVideo] = useState<string | null>(null)
   const [food, setFood] = useState(false)
@@ -71,6 +73,25 @@ export default function Training() {
   const e = s.exercises[idx] as ExLog | undefined; const def = e ? exById(e.id, custom, e)! : undefined
   const el = Math.floor((now - new Date(s.startedAt).getTime()) / 1000)
   const pct = stats!.setsTotal ? stats!.setsDone / stats!.setsTotal : 0
+  function nudgeRest(delta: number) {
+    if (!rest || !e || !def) return
+    const left = Math.max(0, Math.ceil((rest.until - Date.now()) / 1000))
+    const next = adjustRest(left, delta)
+    if (delta < 0 && next === left) { feedback('error'); return }
+    const base = savedRests[e.id] ?? (def.rest || 15)
+    const saved = adjustRest(base, delta)
+    void store.put(K.rest, { ...savedRests, [e.id]: saved })
+    setRest({ until: Date.now() + next * 1000, total: Math.max(rest.total, next), note: `Rest saved for ${e.name}: ${mmss(saved)}` })
+    feedback('toggle')
+  }
+  function resetRest() {
+    if (!e || !def) return
+    const map = { ...savedRests }; delete map[e.id]
+    void store.put(K.rest, map)
+    const d = def.rest > 0 ? def.rest : 15
+    setRest({ until: Date.now() + d * 1000, total: d, note: `Rest reset for ${e.name}` })
+    feedback('toggle')
+  }
 
   function patchEx(i: number, f: (x: ExLog) => ExLog, push = false) { save({ ...s!, exercises: s!.exercises.map((x, j) => (j === i ? f(x) : x)) }, push) }
   function setSet(i: number, k: number, p: Partial<SetLog>, fromTimer = false) {
@@ -81,9 +102,9 @@ export default function Training() {
     if (justDone) {
       navigator.vibrate?.(30)
       const d = exById(x.id, custom, x)!
-      if (allDone) { toast(`${x.name} done ✓`); const next = s!.exercises.findIndex((y, j) => j !== i && !y.done); if (next >= 0) setTimeout(() => setCur(next), 450); if (d.rest) setRest({ until: Date.now() + d.rest * 1000, total: d.rest }) }
-      else if (d.rest && !fromTimer) setRest({ until: Date.now() + d.rest * 1000, total: d.rest })
-      else if (d.rest) setRest({ until: Date.now() + d.rest * 1000, total: d.rest })
+      const secs = savedRests[x.id] ?? d.rest
+      if (allDone) { toast(`${x.name} done ✓`); const next = s!.exercises.findIndex((y, j) => j !== i && !y.done); if (next >= 0) setTimeout(() => setCur(next), 450) }
+      if (secs) setRest({ until: Date.now() + secs * 1000, total: secs })
     }
   }
   function toggleEx(i: number) { const x = s!.exercises[i]; const done = !x.done; patchEx(i, () => ({ ...x, done, sets: x.sets.map((y) => ({ ...y, done })) }), true); if (done) { toast(`${x.name} done ✓`); const next = s!.exercises.findIndex((y, j) => j !== i && !y.done); if (next >= 0) setTimeout(() => setCur(next), 350) } }
@@ -207,11 +228,17 @@ export default function Training() {
       <AnimatePresence>
         {rest && restLeft > 0 && (
           <motion.div initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 40, opacity: 0 }} data-rest
-            className="absolute inset-x-3 bottom-[calc(96px+env(safe-area-inset-bottom))] z-10 flex items-center gap-3 rounded-[24px] bg-popover p-3 shadow-2xl ring-1 ring-border">
-            <Ring v={restLeft / rest.total} label={mmss(restLeft)} />
-            <div className="min-w-0 flex-1"><div className="text-[15px] font-bold">Rest</div><div className="text-[12px] text-muted-foreground">Breathe. Next set when the ring empties.</div></div>
-            <button onClick={() => setRest({ ...rest, until: rest.until + 15_000, total: rest.total + 15 })} className="h-10 rounded-full bg-secondary px-3 text-[13px] font-semibold">+15s</button>
-            <button onClick={() => setRest(null)} aria-label="Skip rest" className="grid h-10 w-10 place-items-center rounded-full bg-secondary"><SkipForward size={17} /></button>
+            className="absolute inset-x-3 bottom-[calc(96px+env(safe-area-inset-bottom))] z-10 rounded-[24px] bg-card p-3 shadow-2xl ring-1 ring-border">
+            <div className="flex items-center gap-3">
+              <Ring v={restLeft / rest.total} label={mmss(restLeft)} />
+              <div className="min-w-0 flex-1"><div className="text-[15px] font-bold">Rest</div><div className="text-[12px] text-muted-foreground" data-rest-saved={rest.note ? '1' : undefined}>{rest.note || 'Breathe. Next set when the ring empties.'}</div></div>
+              <button onClick={() => setRest(null)} aria-label="Skip rest" className="grid h-10 w-10 place-items-center rounded-full bg-secondary"><SkipForward size={17} /></button>
+            </div>
+            <div className="mt-2 flex gap-2">
+              <button data-rest-minus onClick={() => nudgeRest(-15)} className="h-10 flex-1 rounded-full bg-secondary text-[13px] font-semibold">−15s</button>
+              <button data-rest-plus onClick={() => nudgeRest(15)} className="h-10 flex-1 rounded-full bg-secondary text-[13px] font-semibold">+15s</button>
+              <button data-rest-reset onClick={resetRest} className="h-10 flex-1 rounded-full bg-secondary text-[13px] font-semibold">Reset</button>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -235,7 +262,7 @@ export default function Training() {
         </div>
         <div className="mt-4 px-1 text-[13px] font-semibold">Proof for your coach</div>
         {s.proof.photos.length > 0 ? (
-          <div className="mt-2 flex gap-2 overflow-x-auto">{s.proof.photos.map((p) => <Thumb key={p} id={p} className="h-20 w-20 shrink-0 rounded-2xl" />)}<button onClick={() => fileRef.current?.click()} className="grid h-20 w-20 shrink-0 place-items-center rounded-2xl bg-secondary text-muted-foreground"><Camera size={22} /></button></div>
+          <div className="mt-2 flex gap-2 overflow-x-auto">{s.proof.photos.map((p) => <Thumb key={p} id={p} view={{ name: s.title, at: s.date, items: s.proof.photos.map((id) => ({ id, name: s.title, at: s.date })) }} className="h-20 w-20 shrink-0 rounded-2xl" />)}<button onClick={() => fileRef.current?.click()} className="grid h-20 w-20 shrink-0 place-items-center rounded-2xl bg-secondary text-muted-foreground"><Camera size={22} /></button></div>
         ) : (
           <button onClick={() => fileRef.current?.click()} className="mt-2 flex w-full items-center gap-3 rounded-2xl bg-secondary/70 p-3 text-left"><Fx name="photo" size={40} /><div className="flex-1"><div className="font-semibold">Take a snap</div><div className="text-[12px] text-muted-foreground">{s.place === 'gym' ? 'The gym floor, a machine, the mirror. Anything that shows the gym.' : 'Where you trained, or your mat.'}</div></div></button>
         )}

@@ -6,6 +6,7 @@ import { charSrc } from './char'
 import { saveImage } from '@/lib/hooks'
 import { cn } from '@/lib/utils'
 import { toast } from '@/lib/app'
+import { openViewer } from '@/lib/viewer'
 
 export function Avatar({ id, sex, size = 44, className, ring }: { id?: string; sex?: 'male' | 'female'; size?: number; className?: string; ring?: string }) {
   return (
@@ -42,7 +43,7 @@ export function AvatarPicker({ value, sex, onChange }: { value?: string; sex?: '
   }
   return (
     <div className="flex items-center gap-4">
-      <div className="relative"><Avatar id={value} sex={sex} size={76} ring="var(--move)" />{busy && <div className="absolute inset-0 grid place-items-center rounded-full bg-black/50"><Loader2 className="animate-spin text-white" /></div>}</div>
+      <button type="button" className="relative" aria-label="View profile photo" onClick={(e) => { if (!value) return; openViewer([{ id: value, name: 'You', at: 'Profile' }], 0, e.currentTarget.getBoundingClientRect()) }}><Avatar id={value} sex={sex} size={76} ring="var(--move)" />{busy && <div className="absolute inset-0 grid place-items-center rounded-full bg-black/50"><Loader2 className="animate-spin text-white" /></div>}</button>
       <div className="flex flex-wrap gap-2">
         <input ref={cam} type="file" accept="image/*" capture="user" className="hidden" onChange={(e) => handle(e.target.files?.[0])} />
         <input ref={lib} type="file" accept="image/*" className="hidden" onChange={(e) => handle(e.target.files?.[0])} />

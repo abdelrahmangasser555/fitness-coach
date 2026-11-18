@@ -130,6 +130,7 @@ All coach routes take `Authorization: Bearer $COACH_API_TOKEN` and JSON `{ args,
 | POST | `/api/account/claim` | the signed-in user. Body `{ syncId }`. Copies `legacy/{canon}` onto this uid. Idempotent for the same uid. Does not delete here.now or the legacy doc |
 | GET | `/api/cron/remind` | `Authorization: Bearer $CRON_SECRET` or `?secret=`. Vercel Cron every 15 minutes |
 | POST | `/api/dev/google` | **emulator only**. Mints a custom token so tests can press “Continue with Google” |
+| GET | `/api/progress` | the signed-in user. XP, level, weekly quests, achievements, personal records. `POST /api/coach/game` returns the same shape for the coach. |
 
 `tick` with nobody waiting returns `{"work":false}` without loading accounts. `signal.chat` is `pendingChat` and skips the 10-minute quiet period. `chat-reply` writes the coach message and pushes immediately.
 
@@ -143,6 +144,7 @@ Scheduled meal, snap and workout reminders run on the cron, not on `tick`.
 - Ranking points are the `weekScore` inside each member’s share snapshot (computed on the device from verified streaks). The shape is in `app/src/lib/logic.ts` (`weekScore`).
 - Pushes for chat, kiss and nudge are requested from `/api/notify` after the message is written. The cron covers reminders.
 - Account deletion is `/api/account/delete`, not a local flag.
+- Progress XP is computed, not stored. `GET /api/progress` and `coach.mjs game` both call `gameFromEntries` in `app/src/lib/game.ts`. A verified session is 50 XP, a session still awaiting review is 10, a verified snap day is 20, a verified on-target food day is 25, each whole kilogram toward the target weight is 40, each personal record (up to 12) is 30, and a week finished in 1st place is 40. Level 1 starts at 0 XP; the next level costs 100, then 80 + level × 40. Rest preferences live at `train:rest` as `{ [exerciseId]: seconds }` and never drop below 15 when adjusted.
 
 ## Local emulator
 

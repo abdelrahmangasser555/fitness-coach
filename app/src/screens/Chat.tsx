@@ -3,7 +3,9 @@ import { feedback } from '@/lib/feedback'
 import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Images, Heart, Camera, UserRound, BookHeart } from 'lucide-react'
-import { ChatShell, MessageList, Bubble, DayDivider, MediaView, Lightbox, Composer, isRtl, timeOf } from '@/components/chat'
+import { ChatShell, MessageList, Bubble, DayDivider, MediaView, Composer, isRtl, timeOf } from '@/components/chat'
+import { openViewer } from '@/lib/viewer'
+import { spaceBlobUrl } from '@/lib/spaces'
 import { PeerAvatar, trainingOf, useNow } from '@/components/peer-avatar'
 import { Sheet } from '@/components/ui'
 import { Fx } from '@/components/fx'
@@ -15,7 +17,12 @@ import { dmSpace, markRead, sendKiss, sendMedia, sendMsg, sendNudge, useFastSync
 
 export default function Chat() {
   const route = useRoute(); const code = route.q.get('c'); const peer = usePeer(code); const th = useThread(code)
-  const [sp, setSp] = useState<Space>(); const [busy, setBusy] = useState<string | null>(null); const [box, setBox] = useState<string | null>(null); const [media, setMedia] = useState(false)
+  const [sp, setSp] = useState<Space>(); const [busy, setBusy] = useState<string | null>(null); const [media, setMedia] = useState(false)
+  const openAlbum = (url: string, m: Msg['media'], origin: DOMRect) => {
+    const imgs = th.msgs.filter((x) => x.media?.kind === 'image' && x.media)
+    const items = imgs.map((x) => ({ full: x.media === m ? url : undefined, thumb: x.media!.thumb, name: x.from === th.me ? 'You' : x.name, at: x.at, resolve: () => sp && x.media ? spaceBlobUrl(sp, x.media.chunks, x.media.mime) : Promise.resolve(undefined) }))
+    openViewer(items.length ? items : [{ full: url, name: peer?.name, at: '' }], Math.max(0, imgs.findIndex((x) => x.media === m)), origin)
+  }
   useEffect(() => { if (code) void dmSpace(code).then((s) => { setSp(s); return scan() }) }, [code])
   useFastSync()
   useEffect(() => { if (code && th.unread && document.visibilityState === 'visible') void markRead(code).catch(() => {}) }, [th.unread, code])
@@ -43,11 +50,10 @@ export default function Chat() {
       <MessageList dep={th.msgs.length}>
         {!th.msgs.length && <div className="mt-16 flex flex-col items-center text-center text-muted-foreground"><Fx name="link" size={72} /><div className="mt-3 text-[16px] font-semibold text-foreground">Say hi to {first}</div><div className="mt-1 max-w-[260px] text-[13px]">Messages, photos and voice notes are end-to-end encrypted with a key only your two partner codes make.</div></div>}
         {th.msgs.map((m, i) => { const prev = th.msgs[i - 1]; const mine = m.from === th.me; const newDay = !prev || new Date(prev.at).toDateString() !== new Date(m.at).toDateString()
-          return <div key={m.id}>{newDay && <DayDivider at={m.at} />}<Row m={m} mine={mine} tail={!prev || prev.from !== m.from || newDay} sp={sp} onOpen={setBox} status={m === lastMine ? (th.theirRead >= m.at ? 'Seen' : 'Sent') : undefined} drive={!!th.drive[m.id]} /></div> })}
+          return <div key={m.id}>{newDay && <DayDivider at={m.at} />}<Row m={m} mine={mine} tail={!prev || prev.from !== m.from || newDay} sp={sp} onOpen={openAlbum} status={m === lastMine ? (th.theirRead >= m.at ? 'Seen' : 'Sent') : undefined} drive={!!th.drive[m.id]} /></div> })}
       </MessageList>
-      <Lightbox url={box} onClose={() => setBox(null)} />
       <Sheet open={media} onClose={() => setMedia(false)} tall title={<span className="flex items-center gap-2"><Images size={20} />Media & files</span>}>
-        <div className="grid grid-cols-3 gap-1.5 pb-4" data-media-grid>{allMedia.filter((m) => m.media!.kind !== 'voice').map((m) => <div key={m.id} className="aspect-square overflow-hidden rounded-xl bg-secondary"><MediaView sp={sp} m={m.media!} onOpen={setBox} /></div>)}</div>
+        <div className="grid grid-cols-3 gap-1.5 pb-4" data-media-grid>{allMedia.filter((m) => m.media!.kind !== 'voice').map((m) => <div key={m.id} className="aspect-square overflow-hidden rounded-xl bg-secondary [&_button]:!h-full [&_button]:!w-full"><MediaView sp={sp} m={m.media!} onOpen={openAlbum} /></div>)}</div>
         {allMedia.some((m) => m.media!.kind === 'voice') && <div className="space-y-2 pb-4"><div className="text-[12.5px] font-semibold text-muted-foreground">Voice notes</div>{allMedia.filter((m) => m.media!.kind === 'voice').map((m) => <div key={m.id} className="flex items-center gap-2 rounded-2xl bg-card px-2 ring-1 ring-border"><MediaView sp={sp} m={m.media!} /><span className="text-[11px] text-muted-foreground">{m.name} · {timeOf(m.at)}</span></div>)}</div>}
         {!allMedia.length && <div className="py-10 text-center text-[13px] text-muted-foreground">Photos, videos and voice notes you share show up here.</div>}
       </Sheet>
@@ -55,7 +61,7 @@ export default function Chat() {
   )
 }
 
-function Row({ m, mine, tail, sp, onOpen, status, drive }: { m: Msg; mine: boolean; tail: boolean; sp?: Space; onOpen: (u: string) => void; status?: string; drive?: boolean }) {
+function Row({ m, mine, tail, sp, onOpen, status, drive }: { m: Msg; mine: boolean; tail: boolean; sp?: Space; onOpen: (u: string, media: NonNullable<Msg['media']>, origin: DOMRect) => void; status?: string; drive?: boolean }) {
   if (m.kind === 'kiss') return (
     <div className="my-3 flex flex-col items-center" data-kiss-msg>
       <motion.div initial={{ scale: 0.4, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 12 }} className="text-[52px] leading-none">💋</motion.div>

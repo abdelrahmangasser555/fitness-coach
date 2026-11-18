@@ -1,0 +1,47 @@
+// Level-up and newly unlocked badges. Shown once per device, with the same haptic and sound settings as the rest of the app.
+import { useEffect, useMemo, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { feedback } from '@/lib/feedback'
+import { toast } from '@/lib/app'
+import { useTogether } from '@/lib/together'
+import { useGame } from '@/lib/use-game'
+
+export function Celebrate() {
+  const tv = useTogether()
+  const preview = useGame()
+  const ranks = useMemo(() => {
+    const out: number[] = []
+    const mine = preview.week.score
+    const ps = tv.couple?.partner?.streaks?.week.score
+    if (ps != null) out.push(mine >= ps ? 1 : 2)
+    const board = (tv.family?.members || []).map((m) => m.streaks?.week.score || 0)
+    if (board.length) out.push(1 + board.filter((s) => s > mine).length)
+    return out
+  }, [preview.week.score, tv.couple?.partner?.streaks?.week.score, tv.family?.members?.length])
+  const g = useGame(ranks)
+  const [levelUp, setLevelUp] = useState<number | null>(null)
+  useEffect(() => {
+    let prev: { level?: number; badges?: string[]; rank?: number } = {}
+    try { prev = JSON.parse(localStorage.getItem('fc.game') || '{}') } catch { /* ignore */ }
+    const badges = g.achievements.filter((a) => a.unlocked).map((a) => a.id)
+    const fresh = badges.filter((id) => prev.badges && !prev.badges.includes(id))
+    if (prev.level && g.level.level > prev.level) { setLevelUp(g.level.level); feedback('success') }
+    else if (fresh[0]) { feedback('success'); toast(`${g.achievements.find((a) => a.id === fresh[0])?.title} unlocked`) }
+    const rank = ranks[0]
+    if (prev.rank && rank && rank !== prev.rank) toast(rank < prev.rank ? `You moved up to ${rank === 1 ? '1st' : `#${rank}`}` : `This week you’re #${rank}`)
+    localStorage.setItem('fc.game', JSON.stringify({ level: g.level.level, badges, rank: rank || prev.rank }))
+  }, [g.xp, g.level.level, ranks.join(',')])
+  return (
+    <AnimatePresence>
+      {levelUp != null && (
+        <motion.button data-level-up={levelUp} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setLevelUp(null)} className="fixed inset-0 z-[70] grid place-items-center bg-black/70 px-6 text-white">
+          <motion.div initial={{ scale: 0.6, y: 20 }} animate={{ scale: 1, y: 0 }} transition={{ type: 'spring', stiffness: 320, damping: 18 }} className="w-full max-w-xs rounded-[28px] bg-card px-6 py-8 text-center text-foreground ring-1 ring-border">
+            <div className="text-[13px] font-semibold uppercase tracking-wide text-[var(--gold)]">Level up</div>
+            <div className="num mt-1 text-[64px] font-black leading-none">{levelUp}</div>
+            <p className="mt-2 text-[14px] text-muted-foreground">That one counts. Keep the week going.</p>
+          </motion.div>
+        </motion.button>
+      )}
+    </AnimatePresence>
+  )
+}

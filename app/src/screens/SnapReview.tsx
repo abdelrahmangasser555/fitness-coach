@@ -10,6 +10,7 @@ import { go } from '@/lib/app'
 import { store } from '@/lib/store'
 import { K, fmtDate, type BlobMeta, type BodyDay } from '@/lib/model'
 import { reviewV } from '@/lib/logic'
+import { openViewer } from '@/lib/viewer'
 
 export default function SnapReview() {
   const v = useStoreVersion()
@@ -41,7 +42,9 @@ export default function SnapReview() {
     <div className="pt-2">
       <Back />
       <div className="relative mx-auto mt-3 aspect-[3/4] w-full max-w-md overflow-hidden rounded-[26px] bg-secondary ring-1 ring-border">
-        {urls[f.id] ? <img src={urls[f.id]} className="h-full w-full object-cover" draggable={false} /> : <div className="shimmer h-full w-full" />}
+        <button type="button" className="h-full w-full" aria-label="Open snaps" onClick={(e) => openViewer(frames.map((x) => ({ id: x.id, name: 'You', at: x.date, full: urls[x.id] })), i, e.currentTarget.getBoundingClientRect())}>
+          {urls[f.id] ? <img src={urls[f.id]} className="h-full w-full object-cover" draggable={false} /> : <div className="shimmer h-full w-full" />}
+        </button>
         <div className="absolute inset-x-0 top-0 flex items-start justify-between bg-gradient-to-b from-black/60 to-transparent p-3 text-white">
           <div><div className="text-[20px] font-bold leading-tight">{fmtDate(f.date, { day: 'numeric', month: 'short', year: 'numeric' })}</div><div className="text-[12px] opacity-80">Day {i + 1} of {frames.length}</div></div>
           <VBadge state={f.state} compact className="bg-black/40" />

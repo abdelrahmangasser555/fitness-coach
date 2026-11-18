@@ -1,7 +1,7 @@
 import { getPref, setPref } from '@/lib/feedback'
 import { Toggle } from '@/components/together'
 import { useEffect, useState } from 'react'
-import { ArrowLeft, Bell, Sun, ChevronRight, Copy, Download, ExternalLink, LogOut, Moon, Plus, RotateCcw, Share, Trash2, X } from 'lucide-react'
+import { ArrowLeft, Bell, Sun, ChevronRight, Download, ExternalLink, LogOut, Moon, Plus, RotateCcw, Trash2, X } from 'lucide-react'
 import PantryScreen from '@/screens/Pantry'
 import { ProfileEditSheet } from '@/components/profile-edit'
 import { Bar, Button, Card, Chip, Empty, Input, Label, SectionTitle, Segmented } from '@/components/ui'
@@ -12,6 +12,7 @@ import { signOut, requestDeletion } from '@/lib/account'
 import { SpendLine } from '@/components/charts'
 import { useKey, useStoreVersion } from '@/lib/hooks'
 import { applyTheme, getDay, getTheme, go, money, toast, updateProfile, useProfile, useToday } from '@/lib/app'
+import { auth } from '@/lib/firebase'
 import { store } from '@/lib/store'
 import { enablePush, disablePush, localNotify, pushSupport } from '@/lib/push'
 import { K, addDays, autoTargets, fmtDate, uid, type CoachNote, type Expense, type Pantry } from '@/lib/model'
@@ -122,14 +123,15 @@ export function Budget() {
 // ---------------- Settings ----------------
 function Settings({ onRerunSetup, onSignOut }: Props) {
   useStoreVersion()
-  const p = useProfile()!
+  const p = useProfile()
+  if (!p) return null
   const [theme, setTheme] = useState(getTheme())
   const [msg, setMsg] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
   const sub = useKey<unknown>(K.push(store.device))
   const ps = pushSupport()
   const auto = autoTargets(p)
-  const link = `${location.origin}${location.pathname}#/join/${store.syncId}`
+  const email = auth.currentUser?.email || ''
   return (
     <div>
       <Back title="Settings" />
@@ -164,14 +166,11 @@ function Settings({ onRerunSetup, onSignOut }: Props) {
         <Button size="sm" variant="ghost" className="mt-2" onClick={async () => { const ok = await localNotify('Test from Fitness Coach', 'Tap me to open your body check-in.', '#/progress?photo=1', 'icons/n-photo-checkin.png'); if (!ok) toast('Allow notifications first') }}>Send a test notification</Button>
       </Card>
 
-      <SectionTitle sub="Your key on any device. No login needed.">Sync ID</SectionTitle>
-      <Card>
-        <div className="num text-[24px] font-bold tracking-wider">{store.syncId}</div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button size="sm" variant="secondary" onClick={() => { navigator.clipboard?.writeText(store.syncId || ''); toast('Copied') }}><Copy size={14} /> Copy ID</Button>
-          <Button size="sm" variant="secondary" onClick={() => { navigator.clipboard?.writeText(link); toast('Device link copied') }}><Share size={14} /> Copy device link</Button>
-        </div>
-        <p className="mt-3 text-[12.5px] text-muted-foreground">Data is stored on here.now and encrypted on your device with this ID. Anyone with it can open your data, so only share it with your own devices.</p>
+      <SectionTitle sub="Signed in on this device">Account</SectionTitle>
+      <Card data-account-email={email}>
+        <div className="text-[16px] font-semibold">{email || 'Signed in'}</div>
+        <div className="mt-1 text-[12.5px] text-muted-foreground">Same account on another phone brings your food, training and people with you. Your partner code lives under Couples & family.</div>
+        <Button size="sm" variant="secondary" className="mt-3" data-open-claim onClick={() => { location.hash = '#/claim'; window.dispatchEvent(new HashChangeEvent('hashchange')) }}>I have an old Sync ID</Button>
       </Card>
 
       {p.drive?.root && <><SectionTitle>Google Drive archive</SectionTitle><Card onClick={() => window.open((p.drive!.user ?? p.drive!.root).link, '_blank')} className="flex items-center gap-3"><Fx name="photo" size={40} /><div className="flex-1"><div className="font-semibold">Your folder: {store.syncId}</div><div className="text-[12.5px] text-muted-foreground">Snaps, food, scans, gym check-ins and profile photos are copied here by your coach every hour</div></div><ExternalLink size={16} className="text-muted-foreground" /></Card></>}
@@ -220,18 +219,18 @@ function AccountActions() {
     <div className="space-y-2">
       <Card className="flex items-center gap-3">
         <LogOut size={22} className="shrink-0 text-muted-foreground" />
-        <div className="min-w-0 flex-1"><div className="font-semibold">Sign out</div><div className="text-[12.5px] text-muted-foreground">Removes your Sync ID and data from this device. Everything stays safe online. Sign back in with your Sync ID.</div></div>
-        <Button size="sm" variant="secondary" onClick={() => { if (confirm('Sign out of this device? Keep your Sync ID somewhere safe to sign back in.')) void signOut() }}>Sign out</Button>
+        <div className="min-w-0 flex-1"><div className="font-semibold">Sign out</div><div className="text-[12.5px] text-muted-foreground">Signs this device out. Your data stays on your account. Sign back in with the same email or Google account.</div></div>
+        <Button size="sm" variant="secondary" onClick={() => { if (confirm('Sign out of this device?')) void signOut() }}>Sign out</Button>
       </Card>
       <Card className="ring-destructive/30">
         <div className="flex items-center gap-3">
           <Trash2 size={22} className="shrink-0 text-destructive" />
-          <div className="min-w-0 flex-1"><div className="font-semibold text-destructive">Delete account data</div><div className="text-[12.5px] text-muted-foreground">Deletes everything: meals, snaps, scans, streaks, plans, and your Google Drive folder. This can’t be undone.</div></div>
+          <div className="min-w-0 flex-1"><div className="font-semibold text-destructive">Delete account</div><div className="text-[12.5px] text-muted-foreground">Deletes your meals, snaps, chats, photos and login. You leave every couple, family and group. This can’t be undone.</div></div>
           {step === 0 && <Button size="sm" variant="danger" onClick={() => setStep(1)}>Delete</Button>}
         </div>
         {step === 1 && (
           <div className="mt-3 rounded-2xl bg-destructive/10 p-3 text-[13px]">
-            <b>Are you sure?</b> Your coach loses your whole history, and every device using this Sync ID is signed out.
+            <b>Are you sure?</b> Your coach loses your whole history, and every device signed in to this account is signed out.
             <div className="mt-2 flex gap-2"><Button size="sm" variant="secondary" className="flex-1" onClick={() => setStep(0)}>Keep my data</Button><Button size="sm" variant="danger" className="flex-1" onClick={() => setStep(2)}>Yes, continue</Button></div>
           </div>
         )}
@@ -241,7 +240,7 @@ function AccountActions() {
             <Input className="mt-2" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="DELETE" autoCapitalize="characters" />
             <div className="mt-2 flex gap-2"><Button size="sm" variant="secondary" className="flex-1" onClick={() => { setStep(0); setTyped('') }}>Cancel</Button>
               <Button size="sm" variant="danger" className="flex-1" disabled={typed.trim() !== 'DELETE' || busy} onClick={async () => { setBusy(true); try { await requestDeletion() } catch (e) { toast((e as Error).message); setBusy(false) } }}>{busy ? 'Deleting…' : 'Delete forever'}</Button></div>
-            <p className="mt-2 text-[11.5px] text-muted-foreground">Your data disappears from every device immediately. The encrypted server copies and your Drive folder are erased by your coach within the hour.</p>
+            <p className="mt-2 text-[11.5px] text-muted-foreground">Your data, photos and login are deleted now. A Drive archive the coach already filed is removed the next time the coach runs.</p>
           </div>
         )}
       </Card>

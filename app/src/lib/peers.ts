@@ -44,14 +44,14 @@ export function threadView(peer: string) {
   const sp = dmSync(peer); const me = myCodeSync() ?? ''
   const msgs = msgsOf(sp); const theirRead = (sp?.entries[`read:${canonCode(peer)}`]?.v as string | undefined) ?? ''; const myRead = (sp?.entries[`read:${canonCode(me)}`]?.v as string | undefined) ?? ''
   const unread = msgs.filter((m) => m.from !== me && m.at > myRead).length
-  return { msgs, me, theirRead, myRead, unread, drive: Object.fromEntries(Object.entries(sp?.entries ?? {}).filter(([k, e]) => k.startsWith('drive:') && e.v).map(([k, e]) => [k.slice(6), e.v as { link?: string }])) }
+  return { msgs, me, theirRead, myRead, unread, drive: Object.fromEntries(Object.entries(sp?.entries ?? {}).filter(([k, e]) => k.startsWith('drive:') && !!(e as { v?: unknown }).v).map(([k, e]) => [k.slice(6), (e as { v: { link?: string } }).v])) }
 }
 export function useThread(peer: string | null | undefined) {
   useSyncExternalStore(subscribe, () => (dmSync(peer ?? '')?.top ?? '') + Object.keys(dmSync(peer ?? '')?.entries ?? {}).length)
   return peer ? threadView(peer) : { msgs: [], me: '', theirRead: '', myRead: '', unread: 0, drive: {} }
 }
 export function useUnreadPeers() { const peers = usePeers(); useSyncExternalStore(subscribe, () => peers.map((p) => Object.keys(dmSync(p.code)?.entries ?? {}).length).join(',')); return peers.reduce((a, p) => a + threadView(p.code).unread, 0) }
-export function memoriesOf(scope: string): Memory[] { const sp = memSpaceSync(scope); return Object.entries(sp?.entries ?? {}).filter(([k, e]) => k.startsWith('mem:') && e.v).map(([, e]) => e.v as Memory).sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at)) }
+export function memoriesOf(scope: string): Memory[] { const sp = memSpaceSync(scope); return Object.entries(sp?.entries ?? {}).filter(([k, e]) => k.startsWith('mem:') && !!(e as { v?: unknown }).v).map(([, e]) => (e as { v: Memory }).v).sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at)) }
 export function useMemories(scope: string) { useSyncExternalStore(subscribe, () => Object.keys(memSpaceSync(scope)?.entries ?? {}).length + '|' + (memSpaceSync(scope)?.top ?? '')); return memoriesOf(scope) }
 
 // ---------- writing ----------

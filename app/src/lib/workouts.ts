@@ -1,15 +1,12 @@
 // Named workouts (templates) and sharing them by link.
-// Templates live in the user's own encrypted store under `ex:templates`.
-// A shared workout is ONE extra record in the "ops" collection, encrypted with a key derived from a random secret
-// (deriveSpace('workout', secret)); its owner hash is derived from the same secret, so it is unlinkable to the sharer.
-// Link: <app>#/w/<recordId>~<secret>. The payload is only {name, place, items}: no name, Sync ID or other personal data.
+// Templates live in the user's own store under `ex:templates`.
+// A shared workout is one Firestore document with an unguessable id. The link carries that id and nothing else:
+// no name, no account, no photos. Anyone signed in who has the link can import it.
+import { collection, doc, getDoc, setDoc } from 'firebase/firestore'
+import { auth, db } from './firebase'
 import { store } from './store'
-import { deriveSpace, encryptJson, decryptJson } from './crypto'
 import { uid } from './model'
 import { EXERCISES, TK, type CustomExercise, type Place, type TemplateItem, type WorkoutTemplate } from './training'
-
-const BASE = './.herenow/data'
-const ALPHA = '23456789ABCDEFGHJKMNPQRSTVWXYZ'
 export interface SharedWorkout { v: 1; name: string; place: Place; items: TemplateItem[]; sharedAt: string }
 
 export const templates = () => store.get<WorkoutTemplate[]>(TK.templates) ?? []
@@ -26,15 +23,10 @@ export const shareUrl = (token: string) => `${location.origin}${location.pathnam
 export async function shareTemplate(t: WorkoutTemplate): Promise<string> {
   const sig = JSON.stringify([t.name, t.place, t.items])
   if (t.share && localStorage.getItem(`fc.share.${t.id}`) === sig) return shareUrl(t.share)
-  const r = crypto.getRandomValues(new Uint8Array(16)); const secret = Array.from(r, (b) => ALPHA[b % ALPHA.length]).join('')
-  const keys = await deriveSpace('workout', secret)
   const payload: SharedWorkout = { v: 1, name: t.name, place: t.place, items: t.items, sharedAt: new Date().toISOString() }
-  const e = await encryptJson(keys.key, { k: 'workout', v: payload, ts: Date.now() })
-  if (e.length > 15200) throw new Error('This workout is too big to share')
-  const res = await fetch(`${BASE}/ops`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ o: keys.owner, e }) })
-  if (!res.ok) throw new Error(`Couldn’t reach the server (${res.status})`)
-  const { record } = (await res.json()) as { record: { id: string } }
-  const token = `${record.id}~${secret}`
+  const ref = doc(collection(db, 'workouts'))
+  await setDoc(ref, { ...payload, ownerUid: auth.currentUser?.uid || null })
+  const token = `wk_${ref.id}`
   localStorage.setItem(`fc.share.${t.id}`, sig)
   await saveTemplate({ ...t, share: token })
   return shareUrl(token)
@@ -47,21 +39,18 @@ export async function shareLink(url: string, name: string): Promise<'shared' | '
   try { const ta = document.createElement('textarea'); ta.value = url; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok ? 'copied' : 'failed' } catch { return 'failed' }
 }
 
-export const validToken = (t: string) => /^rec_[A-Za-z0-9]{10,40}~[2-9A-HJKMNP-TV-Z]{16}$/.test(t)
+export const validToken = (t: string) => /^wk_[A-Za-z0-9]{8,}$/.test(t)
 export async function fetchShared(token: string): Promise<SharedWorkout> {
   if (!validToken(token)) throw new Error('That workout link looks incomplete')
-  const [id, secret] = token.split('~'); const keys = await deriveSpace('workout', secret)
-  const res = await fetch(`${BASE}/ops/${id}`, { cache: 'no-store' })
-  if (!res.ok) throw new Error(res.status === 404 ? 'This shared workout no longer exists' : `Couldn’t reach the server (${res.status})`)
-  const { record } = (await res.json()) as { record: { data: { o: string; e: string } } }
-  if (record.data.o !== keys.owner) throw new Error('That workout link doesn’t match')
-  const p = await decryptJson<{ k: string; v: SharedWorkout }>(keys.key, record.data.e)
-  if (p.k !== 'workout' || !Array.isArray(p.v?.items)) throw new Error('That link isn’t a workout')
-  return p.v
+  const snap = await getDoc(doc(db, 'workouts', token.slice(3)))
+  if (!snap.exists()) throw new Error('This shared workout no longer exists')
+  const v = snap.data() as SharedWorkout
+  if (!Array.isArray(v?.items)) throw new Error('That link isn’t a workout')
+  return v
 }
 /** Import into the signed-in account: adds the template (once per link) and any exercises the user doesn't have. */
 export async function importShared(token: string): Promise<{ template: WorkoutTemplate; existed: boolean }> {
-  const from = token.split('~')[0]
+  const from = token.startsWith('wk_') ? token : token.split('~')[0]
   const have = templates().find((t) => t.imported?.from === from || t.share === token)
   if (have) return { template: have, existed: true }
   const w = await fetchShared(token)

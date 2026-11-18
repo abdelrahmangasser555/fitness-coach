@@ -25,15 +25,18 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
   let d = {}
   try { d = e.data ? e.data.json() : {} } catch { d = { title: 'Fitness Coach', body: e.data && e.data.text() } }
-  const title = d.title || 'Fitness Coach'
+  // FCM data messages nest the payload under `data`. A raw Web Push payload is flat.
+  const p = d.notification || d.data || d
+  const title = p.title || d.title || 'Fitness Coach'
+  const url = p.url || d.fcmOptions && d.fcmOptions.link || d.url || '#/today'
   e.waitUntil(self.registration.showNotification(title, {
-    body: d.body || '',
-    icon: d.icon || 'icons/n-today.png',
+    body: p.body || d.body || '',
+    icon: p.icon || d.icon || 'icons/n-today.png',
     badge: 'icons/badge-96.png',
-    image: d.image,
-    tag: d.tag || d.url || 'fc',
+    image: p.image || d.image,
+    tag: p.tag || d.tag || url || 'fc',
     renotify: true,
-    data: { url: d.url || '#/today' },
+    data: { url },
     actions: d.actions || [],
   }))
 })

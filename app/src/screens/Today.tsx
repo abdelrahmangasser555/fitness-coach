@@ -85,7 +85,7 @@ export default function Today() {
             <h1 className="truncate text-[27px] font-bold leading-tight tracking-tight">{greet}{p.name ? `, ${p.name.split(' ')[0]}` : ''}</h1>
           </div>
         </div>}
-        {ctxs.length === 0 && <TogetherStart />}
+        {ctxs.length === 0 && <div data-partner-code={tv.code || ''}><TogetherStart /></div>}
         {ctxs.length > 0 && <div className="mt-2 flex items-center justify-between"><span className="text-[12.5px] font-medium uppercase tracking-wide text-muted-foreground">{greet}{p.name ? `, ${p.name.split(' ')[0]}` : ''}</span><CoachTimer /></div>}
         {tv.couple?.status === 'pending' && ctx === 'partner' && <button onClick={() => openCtx({ kind: 'partnerOpts' })} className="mt-3 flex w-full items-center gap-2 rounded-2xl bg-secondary/70 px-3 py-2 text-left text-[12.5px] text-muted-foreground"><Fx name="link" size={22} />Waiting for {tv.couple.name ?? 'your partner'} to accept your link…</button>}
         <StreakPanel s={streaks} />

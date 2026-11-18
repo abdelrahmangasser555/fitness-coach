@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Moon, Sun, RefreshCw, CloudOff } from 'lucide-react'
+import { onAuthStateChanged, type User } from 'firebase/auth'
+import { auth } from '@/lib/firebase'
 import { store } from '@/lib/store'
 import { useStoreVersion } from '@/lib/hooks'
 import { toast, applyTheme, bindToast, getTheme, go, useProfile, useRoute } from '@/lib/app'
+import AuthScreen from '@/screens/Auth'
+import ClaimScreen from '@/screens/Claim'
 import { bindSheets, type SheetState } from '@/lib/sheets'
 import { checkLocalReminders, ensurePush } from '@/lib/push'
 import { prettySyncId, validSyncId } from '@/lib/crypto'
@@ -56,8 +60,9 @@ const MORE_PATHS = ['more', 'settings', 'together', 'calendar', 'talk', 'notific
 const FULL: Record<string, React.ComponentType> = { dm: Chat, talk: Talk, memories: Memories }
 
 export default function App() {
-  const [sid, setSid] = useState<string | null>(() => localStorage.getItem('fc.sid'))
+  const [user, setUser] = useState<User | null | undefined>(undefined)
   const [ready, setReady] = useState(false)
+  const [claimTick, setClaimTick] = useState(0)
   const [theme, setTheme] = useState(getTheme())
   const [toastMsg, setToast] = useState<string | null>(null)
   const [sheet, setSheet] = useState<SheetState>(null)
@@ -77,7 +82,8 @@ export default function App() {
   useEffect(() => {
     const handle = () => {
       const m = location.hash.match(/join\/([A-Za-z0-9-]+)/)
-      if (m && validSyncId(m[1])) { const s = prettySyncId(m[1]); localStorage.setItem('fc.sid', s); setSid(s); history.replaceState(null, '', location.pathname + '#/today'); window.dispatchEvent(new HashChangeEvent('hashchange')) }
+      if (m && validSyncId(m[1])) { localStorage.setItem('fc.pendingClaim', prettySyncId(m[1])); localStorage.setItem('fc.wantClaim', '1'); history.replaceState(null, '', location.pathname + '#/today'); window.dispatchEvent(new HashChangeEvent('hashchange')); setClaimTick((n) => n + 1) }
+      if (location.hash.startsWith('#/claim')) { localStorage.setItem('fc.wantClaim', '1'); history.replaceState(null, '', location.pathname + '#/today'); setClaimTick((n) => n + 1) }
       // #/w/<recordId>~<secret>: a shared workout. Kept until the account is ready (after onboarding if needed), then imported.
       const w = location.hash.match(/^#\/w\/([^?&#]+)/)
       // #/g/<GRP-code> and #/f/<FAM-code>: group / family invites (link or QR). Kept until confirmed.
@@ -87,16 +93,15 @@ export default function App() {
     handle(); window.addEventListener('hashchange', handle); return () => window.removeEventListener('hashchange', handle)
   }, [])
 
-  const openSid = useCallback(async (s: string) => { localStorage.setItem('fc.sid', s); setSid(s); await store.open(s); setReady(true) }, [])
+  useEffect(() => onAuthStateChanged(auth, (u) => { setUser(u); document.documentElement.dataset.uid = u?.uid || ''; if (!u) setReady(true) }), [])
+  const openSid = useCallback(async (_s: string) => { /* identity is the Firebase user */ }, [])
   useEffect(() => {
-    if (!sid) { setReady(true); return }
+    if (!user) return
     let live = true
-    store.open(sid).then(() => { if (live) setReady(true); return store.sync() })
-    const t = setInterval(() => { if (document.visibilityState === 'visible') void store.sync() }, 30_000)
-    const v = () => { if (document.visibilityState === 'visible') void store.sync() }
-    document.addEventListener('visibilitychange', v)
-    return () => { live = false; clearInterval(t); document.removeEventListener('visibilitychange', v) }
-  }, [sid])
+    setReady(false)
+    store.open(user.uid).then(() => { if (live) setReady(true) }).catch((e) => { if (live) { store.status.error = (e as Error).message; setReady(true) } })
+    return () => { live = false }
+  }, [user?.uid])
   useEffect(() => {
     const t = setInterval(() => { if (document.visibilityState === 'hidden') void checkLocalReminders(store.get('profile')) }, 60_000)
     return () => clearInterval(t)
@@ -105,14 +110,14 @@ export default function App() {
   // account deleted from another device: drop everything here too
   const deleted = !!store.get('account:deleted')
   useEffect(() => { if (deleted && !deleting) { sessionStorage.setItem('fc.deleted', '1'); void signOut() } }, [deleted])
-  useEffect(() => { if (sessionStorage.getItem('fc.deleted')) { sessionStorage.removeItem('fc.deleted'); setTimeout(() => toast('Account data deleted. Your Drive folder is removed within the hour.'), 600) } }, [])
+  useEffect(() => { if (sessionStorage.getItem('fc.deleted')) { sessionStorage.removeItem('fc.deleted'); setTimeout(() => toast('Account deleted. You’re signed out.'), 600) } }, [])
   // first open of the day starts at home; learned routine refreshes once a day
   const synced = store.status.lastSync !== null
   useEffect(() => {
-    if (!sid || !ready || !synced || !profile?.onboarded) return
+    if (!user || !ready || !synced || !profile?.onboarded) return
     const run = () => { void ensureMorning().then(() => refreshPatterns(store.get('profile'))) }
     run(); startTogether(); void sayHello(); const t = setInterval(run, 5 * 60_000); return () => clearInterval(t)
-  }, [sid, ready, synced, profile?.onboarded])
+  }, [user, ready, synced, profile?.onboarded])
   // handle action query params from notifications / shortcuts
   useEffect(() => {
     if (route.q.get('add') === '1') setSheet({ kind: 'food' })
@@ -126,24 +131,29 @@ export default function App() {
       if (!cur.some((x) => x.id === n)) void store.put(k, [...cur, { id: n, at: new Date().toISOString(), url: route.path }].slice(-40))
     }
   }, [route.path, route.q.toString()])
-  useEffect(() => { if (sid && ready) void ensurePush() }, [sid, ready])
+  useEffect(() => { if (user && ready) void ensurePush() }, [user, ready])
   // the old Coach notes page lives inside the chat now
   useEffect(() => { if (route.path === 'coach') { history.replaceState(null, '', location.pathname + '#/talk'); window.dispatchEvent(new HashChangeEvent('hashchange')) } }, [route.path])
   // import a shared workout once the account exists and has finished onboarding
   useEffect(() => {
-    if (!pendingW || !sid || !ready || !synced || !profile?.onboarded) return
+    if (!pendingW || !user || !ready || !synced || !profile?.onboarded) return
     let live = true
     importShared(pendingW).then(({ template, existed }) => { if (!live) return; localStorage.removeItem(PENDING); setPendingW(null); toast(existed ? `“${template.name}” is already in your workouts` : `“${template.name}” saved to your workouts`); go('train') })
       .catch((e) => { if (!live) return; localStorage.removeItem(PENDING); setPendingW(null); toast((e as Error).message) })
     return () => { live = false }
-  }, [pendingW, sid, ready, synced, profile?.onboarded])
-  useEffect(() => { if (pendingW && (!sid || !profile?.onboarded)) setTimeout(() => toast('Someone shared a workout with you. Set up first and it’s saved to your account.'), 1200) }, [pendingW && !sid])
+  }, [pendingW, user, ready, synced, profile?.onboarded])
+  useEffect(() => { if (pendingW && (!user || !profile?.onboarded)) setTimeout(() => toast('Someone shared a workout with you. Sign in first and it’s saved to your account.'), 1200) }, [pendingW && !user])
 
-  if (!ready) return <Splash />
-  const needsOnboarding = !sid || forceOnboard || (store.status.lastSync !== null || store.has() ? !profile?.onboarded : false)
-  if (sid && !store.has() && store.status.lastSync === null) return <Splash />
-  if (needsOnboarding && invite && !fullSetup) return (<><InviteOnboarding key={sid ?? 'new'} inv={invite} sid={sid} onSid={openSid} onDone={() => setInvite(null)} onFull={() => setFullSetup(true)} /><Toast msg={toastMsg} /></>)
-  if (needsOnboarding) return (<><Onboarding key={sid ?? 'new'} sid={sid} onSid={openSid} onDone={() => { setForceOnboard(false); go('today') }} /><Toast msg={toastMsg} /></>)
+  if (user === undefined || !ready) return <Splash />
+  if (!user) return (<><AuthScreen onClaim={() => { localStorage.setItem('fc.wantClaim', '1'); setClaimTick((n) => n + 1) }} /><Toast msg={toastMsg} /></>)
+  if (user && store.status.lastSync === null) return <Splash />
+  const claimSkip = localStorage.getItem(`fc.claimSkip.${user.uid}`)
+  const wantClaim = !!localStorage.getItem('fc.wantClaim') || !!localStorage.getItem('fc.pendingClaim')
+  void claimTick
+  const needsOnboarding = forceOnboard || !profile?.onboarded
+  if (!forceOnboard && (wantClaim || (needsOnboarding && !invite && !claimSkip))) return (<><ClaimScreen initial={localStorage.getItem('fc.pendingClaim') || ''} onDone={() => { localStorage.removeItem('fc.wantClaim'); localStorage.removeItem('fc.pendingClaim'); localStorage.setItem(`fc.claimSkip.${user.uid}`, '1'); setClaimTick((n) => n + 1) }} onSkip={() => { localStorage.removeItem('fc.wantClaim'); localStorage.removeItem('fc.pendingClaim'); localStorage.setItem(`fc.claimSkip.${user.uid}`, '1'); setClaimTick((n) => n + 1) }} /><Toast msg={toastMsg} /></>)
+  if (needsOnboarding && invite && !fullSetup) return (<><InviteOnboarding key={user.uid} inv={invite} sid={user.uid} onSid={openSid} onDone={() => setInvite(null)} onFull={() => setFullSetup(true)} /><Toast msg={toastMsg} /></>)
+  if (needsOnboarding) return (<><Onboarding key={user.uid} sid={user.uid} onSid={openSid} onDone={() => { setForceOnboard(false); go('today') }} /><Toast msg={toastMsg} /></>)
 
   const training = store.get<ActiveTraining | null>(K.active)
   if (training?.id) return (<><Training key={training.id} /><Toast msg={toastMsg} /></>)

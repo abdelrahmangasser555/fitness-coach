@@ -1,0 +1,231 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function userPath() { return /databases/$(database)/documents/users/$(uid()); }
+    function prof() {
+      return exists(userPath()) ? get(userPath()).data.get('profile', {}) : {};
+    }
+    function priv(mode) {
+      return prof().get('privacy', {}).get(mode, {});
+    }
+    function hidden(field) { return !request.resource.data.keys().hasAny([field]); }
+    function allowed(mode, field, def) { return priv(mode).get(field, def) == true; }
+    function cardPath(code) { return /databases/$(database)/documents/cards/$(code); }
+    function cardUid(code) {
+      return exists(cardPath(code)) ? get(cardPath(code)).data.get('uid', '') : '';
+    }
+    function includesUid(ids) { return ids is list && uid() in ids; }
+    function shareOk(mode) {
+      return (hidden('streaks') || allowed(mode, 'streaks', true))
+        && (hidden('gym') || allowed(mode, 'gym', true))
+        && (hidden('food') || allowed(mode, 'food', mode == 'couple'))
+        && (hidden('location') || allowed(mode, 'location', mode == 'couple'))
+        && (hidden('snaps') || allowed(mode, 'snaps', false))
+        && (hidden('weight') || allowed(mode, 'weight', false));
+    }
+
+    match /users/{userId} {
+      allow read: if signedIn() && uid() == userId;
+      allow create: if signedIn() && uid() == userId
+        && request.resource.data.uid == userId
+        && request.resource.data.code is string;
+      allow update: if signedIn() && uid() == userId
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.code == resource.data.code
+        && request.resource.data.get('coachLastRun', null) == resource.data.get('coachLastRun', null);
+      allow delete: if false;
+
+      match /{col}/{docId} {
+        allow read, write: if signedIn() && uid() == userId && col in [
+          'days', 'plans', 'snaps', 'locations', 'sessions', 'media', 'expenses',
+          'nlogs', 'messages', 'reactions', 'devices', 'nacks', 'state', 'history'
+        ];
+      }
+    }
+
+    // Top-level shared docs are opened by code only. `get`, not `read`, so nobody can list every
+    // card, family, group or workout and join or read spaces they were never invited to.
+    match /cards/{code} {
+      allow get: if signedIn();
+      allow create: if signedIn() && request.resource.data.uid == uid();
+      allow update: if signedIn() && resource.data.uid == uid() && request.resource.data.uid == uid();
+      allow delete: if false;
+    }
+
+    match /inboxes/{code}/requests/{from} {
+      function sender() { return signedIn() && cardUid(from) == uid(); }
+      function owner() { return signedIn() && cardUid(code) == uid(); }
+      allow read: if sender() || owner();
+      allow create, update: if sender() && request.resource.data.fromUid == uid();
+      allow delete: if sender() || owner();
+    }
+
+    function docAt(path) { return exists(path) ? get(path).data : {}; }
+    function membersAt(path) { return docAt(path).get('memberUids', []); }
+
+    match /couples/{id} {
+      // A get of a couple that does not exist yet must not throw (the client checks before creating it).
+      allow read: if signedIn() && (resource == null || includesUid(resource.data.get('memberUids', [])));
+      allow create: if signedIn()
+        && request.resource.data.memberUids.size() == 2
+        && uid() in request.resource.data.memberUids;
+      allow update: if signedIn() && uid() in resource.data.memberUids
+        && request.resource.data.memberUids == resource.data.memberUids;
+      match /shares/{sid} {
+        function members() {
+          let p = /databases/$(database)/documents/couples/$(id);
+          return exists(p) ? get(p).data.get('memberUids', []) : [];
+        }
+        allow read: if signedIn() && includesUid(members());
+        allow create, update: if signedIn() && includesUid(members())
+          && request.resource.data.uid == uid() && shareOk('couple');
+        allow delete: if false;
+      }
+    }
+
+    match /families/{code} {
+      allow get: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == uid()
+        && uid() in request.resource.data.memberUids
+        && request.resource.data.memberUids.size() == 1;
+      allow update: if signedIn() && (
+        (uid() == resource.data.ownerUid
+          && request.resource.data.ownerUid == resource.data.ownerUid
+          && request.resource.data.memberUids == resource.data.memberUids
+          && request.resource.data.get('kickedUids', []) == resource.data.get('kickedUids', []))
+        || (!(uid() in resource.data.get('kickedUids', []))
+          && !(uid() in resource.data.memberUids)
+          && request.resource.data.memberUids.hasAll(resource.data.memberUids)
+          && request.resource.data.memberUids.hasOnly(resource.data.memberUids.concat([uid()]))
+          && request.resource.data.ownerUid == resource.data.ownerUid
+          && request.resource.data.name == resource.data.name
+          && request.resource.data.get('kickedUids', []) == resource.data.get('kickedUids', []))
+        || (uid() in resource.data.memberUids
+          && !(uid() in request.resource.data.memberUids)
+          && request.resource.data.memberUids.hasAll(resource.data.memberUids.removeAll([uid()]))
+          && request.resource.data.ownerUid == resource.data.ownerUid
+          && request.resource.data.name == resource.data.name)
+      );
+      match /shares/{sid} {
+        function members() { return membersAt(/databases/$(database)/documents/families/$(code)); }
+        allow read: if signedIn() && includesUid(members());
+        allow create, update: if signedIn() && includesUid(members())
+          && request.resource.data.uid == uid() && shareOk('family');
+        allow delete: if false;
+      }
+      match /memories/{mid} {
+        function members() { return membersAt(/databases/$(database)/documents/families/$(code)); }
+        allow read: if signedIn() && includesUid(members());
+        allow create: if signedIn() && includesUid(members()) && request.resource.data.uid == uid();
+        allow update, delete: if signedIn() && resource.data.uid == uid();
+      }
+    }
+
+    match /groups/{code} {
+      function isAdmin() { return uid() == resource.data.ownerUid || uid() in resource.data.get('adminUids', []); }
+      function sameMeta() {
+        return request.resource.data.ownerUid == resource.data.ownerUid
+          && request.resource.data.name == resource.data.name
+          && request.resource.data.get('desc', '') == resource.data.get('desc', '')
+          && request.resource.data.tier == resource.data.tier
+          && request.resource.data.icon == resource.data.icon
+          && request.resource.data.get('image', null) == resource.data.get('image', null)
+          && request.resource.data.by == resource.data.by
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.get('adminUids', []) == resource.data.get('adminUids', [])
+          && request.resource.data.get('kickedUids', []) == resource.data.get('kickedUids', []);
+      }
+      allow get: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == uid()
+        && uid() in request.resource.data.memberUids
+        && uid() in request.resource.data.adminUids
+        && request.resource.data.memberUids.size() == 1;
+      allow update: if signedIn() && request.resource.data.memberUids.hasAny([resource.data.ownerUid]) && (
+        (isAdmin() && request.resource.data.ownerUid == resource.data.ownerUid)
+        || (sameMeta()
+          && !(uid() in resource.data.get('kickedUids', []))
+          && !(uid() in resource.data.memberUids)
+          && request.resource.data.memberUids.hasAll(resource.data.memberUids)
+          && request.resource.data.memberUids.hasOnly(resource.data.memberUids.concat([uid()])))
+        || (sameMeta()
+          && uid() in resource.data.memberUids
+          && request.resource.data.memberUids.hasOnly(resource.data.memberUids.removeAll([uid()])))
+      );
+
+      match /roles/{rid} {
+        function parent() { return docAt(/databases/$(database)/documents/groups/$(code)); }
+        function groupAdmin() { return uid() == parent().get('ownerUid', '') || includesUid(parent().get('adminUids', [])); }
+        allow read: if signedIn() && (includesUid(parent().get('memberUids', [])) || uid() == parent().get('ownerUid', ''));
+        allow create: if signedIn()
+          && request.resource.data.uid == uid()
+          && includesUid(parent().get('memberUids', []))
+          && !(uid() in parent().get('kickedUids', []));
+        allow update: if signedIn() && (
+          groupAdmin()
+          || (resource.data.uid == uid()
+            && request.resource.data.uid == uid()
+            && request.resource.data.get('admin', false) == resource.data.get('admin', false)
+            && request.resource.data.get('kicked', false) == false)
+        );
+        allow delete: if false;
+      }
+      match /shares/{sid} {
+        function parent() { return docAt(/databases/$(database)/documents/groups/$(code)); }
+        allow read: if signedIn() && includesUid(parent().get('memberUids', []));
+        allow create, update: if signedIn() && includesUid(parent().get('memberUids', []))
+          && request.resource.data.uid == uid() && shareOk('group');
+        allow delete: if false;
+      }
+    }
+
+    match /threads/{id} {
+      allow read: if signedIn() && (resource == null || includesUid(resource.data.get('memberUids', [])));
+      allow create: if signedIn()
+        && request.resource.data.memberUids.size() == 2
+        && uid() in request.resource.data.memberUids;
+      allow update: if signedIn() && uid() in resource.data.memberUids
+        && request.resource.data.memberUids.hasAll(resource.data.memberUids);
+
+      match /messages/{mid} {
+        function members() { return membersAt(/databases/$(database)/documents/threads/$(id)); }
+        allow read: if signedIn() && includesUid(members());
+        allow create: if signedIn() && includesUid(members()) && request.resource.data.uid == uid();
+        allow update, delete: if false;
+      }
+      match /reads/{rid} {
+        function members() { return membersAt(/databases/$(database)/documents/threads/$(id)); }
+        allow read: if signedIn() && includesUid(members());
+        allow create, update: if signedIn() && includesUid(members()) && request.resource.data.uid == uid();
+        allow delete: if false;
+      }
+      match /memories/{mid} {
+        function members() { return membersAt(/databases/$(database)/documents/threads/$(id)); }
+        allow read: if signedIn() && includesUid(members());
+        allow create: if signedIn() && includesUid(members()) && request.resource.data.uid == uid();
+        allow update, delete: if signedIn() && resource.data.uid == uid();
+      }
+      match /drive/{docId} {
+        function members() { return membersAt(/databases/$(database)/documents/threads/$(id)); }
+        allow read: if signedIn() && includesUid(members());
+        allow write: if false;
+      }
+    }
+
+    match /workouts/{id} {
+      allow get: if signedIn();
+      allow create: if signedIn() && request.resource.data.ownerUid == uid();
+      allow update, delete: if signedIn() && resource.data.ownerUid == uid();
+    }
+
+    match /legacy/{id} {
+      allow read, write: if false;
+      match /{document=**} { allow read, write: if false; }
+    }
+    match /deletions/{id} { allow read, write: if false; }
+    match /meta/{id} { allow read, write: if false; }
+  }
+}

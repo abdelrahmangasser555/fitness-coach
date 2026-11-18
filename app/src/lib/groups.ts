@@ -19,7 +19,7 @@ export type GroupIcon = (typeof GROUP_ICONS)[number]
 export interface GroupMeta { name: string; desc?: string; tier: Tier; icon: GroupIcon; by: string; createdAt: string }
 export interface Role { admin?: boolean; plays?: boolean; kicked?: boolean; by?: string; at: string }
 export interface Member { code: string; share?: Share; name: string; admin: boolean; plays: boolean; creator: boolean }
-export interface GroupView { code: string; name: string; desc: string; tier: Tier; icon: GroupIcon; image?: string; by: string; members: Member[]; ranked: Member[]; me?: Member; isAdmin: boolean; loaded: boolean }
+export interface GroupView { code: string; name: string; desc: string; tier: Tier; icon: GroupIcon; image?: string; by: string; members: Member[]; ranked: Member[]; me?: Member; isAdmin: boolean; loaded: boolean; size?: number }
 
 const prof = () => store.get<Profile>(K.profile)
 export const groupInviteLink = (code: string) => `${location.origin}${location.pathname}#/g/${prettyGroupCode(code)}`
@@ -31,7 +31,7 @@ export function rank<T extends { share?: Share; name: string }>(list: T[]): T[] 
 }
 
 export function viewOf(code: string, sp: Space | undefined, me: string | null): GroupView {
-  const meta = val<GroupMeta>(sp, 'meta'); const ref = prof()?.groups?.find((g) => canonCode(g.code) === canonCode(code))
+  const meta = val<GroupMeta & { size?: number }>(sp, 'meta'); const ref = prof()?.groups?.find((g) => canonCode(g.code) === canonCode(code))
   const codes = new Set<string>()
   for (const [k, e] of Object.entries(sp?.entries ?? {})) if (k.startsWith('share:') && e.v) codes.add((e.v as Share).code)
   const members: Member[] = []
@@ -44,7 +44,7 @@ export function viewOf(code: string, sp: Space | undefined, me: string | null): 
   const mine = me ? members.find((m) => m.code === me) : undefined
   const myRole = me ? roleOf(sp, me) : undefined
   const isAdmin = !!me && !!meta && (canonCode(meta.by) === canonCode(me) || !!myRole?.admin)
-  return { code, name: meta?.name ?? ref?.name ?? 'Group', desc: meta?.desc ?? '', tier: meta?.tier ?? 'C', icon: meta?.icon ?? 'squad', image: val<string | null>(sp, 'image') ?? undefined, by: meta?.by ?? '', members, ranked: rank(members.filter((m) => m.plays)), me: mine, isAdmin, loaded: !!meta }
+  return { code, name: meta?.name ?? ref?.name ?? 'Group', desc: meta?.desc ?? '', tier: meta?.tier ?? 'C', icon: meta?.icon ?? 'squad', image: val<string | null>(sp, 'image') ?? undefined, by: meta?.by ?? '', members, ranked: rank(members.filter((m) => m.plays)), me: mine, isAdmin, loaded: !!meta, size: meta?.size }
 }
 
 // ---------------- hook ----------------

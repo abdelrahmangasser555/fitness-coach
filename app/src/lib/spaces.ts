@@ -1,0 +1,308 @@
+// Shared spaces (card, inbox, couple, family, group, chat) on Firestore.
+// The screens still see a key/value `entries` map. Listeners keep it live, so a kiss or a
+// training ring shows up without waiting for a poll. Membership is enforced by security rules.
+import { arrayRemove, arrayUnion, collection, deleteDoc, doc, getDoc, onSnapshot, setDoc, updateDoc, type Unsubscribe } from 'firebase/firestore'
+import { auth, db, idToken } from './firebase'
+import { signedUrl, sniff, uploadMedia } from './media-store'
+import { canonCode } from './crypto'
+import { store } from './store'
+
+export type SpaceKind = 'card' | 'inbox' | 'couple' | 'family' | 'group' | 'thread'
+export type Space = {
+  id: string
+  label: string
+  secret: string
+  kind: SpaceKind
+  docId: string
+  entries: Record<string, { v: unknown; t: string }>
+  top: string
+  ready: Promise<void>
+  reload: () => Promise<void>
+}
+
+/** Firestore rejects `undefined` fields. Drop them, including nested ones, before every write. */
+function docData(v: object): Record<string, unknown> {
+  const walk = (val: unknown): unknown => {
+    if (Array.isArray(val)) return val.filter((x) => x !== undefined).map(walk)
+    if (val && typeof val === 'object') {
+      const o: Record<string, unknown> = {}
+      for (const [k, x] of Object.entries(val as object)) if (x !== undefined) o[k] = walk(x)
+      return o
+    }
+    return val
+  }
+  return walk(v) as Record<string, unknown>
+}
+
+const spaces = new Map<string, Space>()
+let onChange = () => {}
+export function bindSpaceEmit(fn: () => void) { onChange = fn }
+const emit = () => onChange()
+
+export function classify(label: string, secret: string): { kind: SpaceKind; docId: string } {
+  const c = canonCode(secret)
+  if (label === 'card') return { kind: 'card', docId: c }
+  if (label === 'inbox') return { kind: 'inbox', docId: c }
+  if (label === 'group') return { kind: 'group', docId: c }
+  if (label === 'dm') {
+    const rest = c.startsWith('DM') ? c.slice(2) : c
+    return { kind: 'thread', docId: `DM_${rest.slice(0, 12)}_${rest.slice(12)}` }
+  }
+  if (c.startsWith('FAM')) return { kind: 'family', docId: c }
+  const rest = c.startsWith('COUPLE') ? c.slice(6) : c
+  return { kind: 'couple', docId: `${rest.slice(0, 12)}_${rest.slice(12)}` }
+}
+
+function parentRef(sp: Space) {
+  const col = { card: 'cards', inbox: 'inboxes', couple: 'couples', family: 'families', group: 'groups', thread: 'threads' }[sp.kind]
+  return doc(db, col, sp.docId)
+}
+function strip(data: Record<string, unknown> | undefined) {
+  if (!data || data.deleted) return null
+  const { uid: _u, deleted: _d, canon: _c, fromUid: _f, updatedAt: _a, ...rest } = data
+  return rest
+}
+const now = () => new Date().toISOString()
+const me = () => auth.currentUser?.uid || ''
+
+function setEntry(sp: Space, k: string, v: unknown, t = now()) {
+  if (v == null && !(k in sp.entries)) { delete sp.entries[k]; return }
+  sp.entries[k] = { v, t }
+  if (t > sp.top) sp.top = t
+}
+
+async function cardUid(canon: string) {
+  const s = await getDoc(doc(db, 'cards', canon))
+  return s.exists() ? (s.data().uid as string) : null
+}
+
+export function spaceSync(label: string, secret: string) { return spaces.get(`${label}:${canonCode(secret)}`) }
+
+const COL = { card: 'cards', inbox: 'inboxes', couple: 'couples', family: 'families', group: 'groups', thread: 'threads' } as const
+function subcol(sp: Space, name: string) { return collection(db, COL[sp.kind], sp.docId, name) }
+
+export async function space(label: string, secret: string): Promise<Space> {
+  const id = `${label}:${canonCode(secret)}`
+  const have = spaces.get(id)
+  if (have) return have
+  const { kind, docId } = classify(label, secret)
+  let ready!: () => void
+  const sp: Space = { id, label, secret, kind, docId, entries: {}, top: '', ready: new Promise<void>((r) => { ready = r }), reload: async () => { await sp.ready } }
+  spaces.set(id, sp)
+  let pending = kind === 'thread' ? 4 : kind === 'family' || kind === 'group' ? 3 : 1
+  const arm = () => { if (pending > 0 && --pending === 0) ready() }
+  const unsubs: Unsubscribe[] = []
+  const watch = (u: Unsubscribe) => unsubs.push(u)
+  const rebuild = (prefix: string, qs: { forEach: (fn: (d: { id: string; data: () => Record<string, unknown> }) => void) => void }, value: (d: Record<string, unknown>, id: string) => unknown, key: (d: Record<string, unknown>, id: string) => string) => {
+    for (const k of Object.keys(sp.entries)) if (k.startsWith(prefix)) delete sp.entries[k]
+    qs.forEach((d) => setEntry(sp, key(d.data(), d.id), value(d.data(), d.id), (d.data().at as string) || ''))
+    emit(); arm()
+  }
+  if (kind === 'card') {
+    watch(onSnapshot(parentRef(sp), (s) => { setEntry(sp, 'card', s.exists() ? strip(s.data()) : null, s.data()?.at || ''); emit(); arm() }, () => arm()))
+  } else if (kind === 'inbox') {
+    watch(onSnapshot(subcol(sp, 'requests'), (qs) => rebuild('req:', qs, (d) => strip(d), (d, id) => `req:${(d.from as string) || id}`), () => arm()))
+  } else if (kind === 'couple') {
+    watch(onSnapshot(subcol(sp, 'shares'), (qs) => rebuild('share:', qs, (d) => strip(d), (d, id) => `share:${(d.code as string) || id}`), () => arm()))
+  } else if (kind === 'family' || kind === 'group') {
+    watch(onSnapshot(parentRef(sp), (s) => {
+      const d = s.data() || {}
+      if (kind === 'family') setEntry(sp, 'meta', s.exists() ? { name: d.name, createdAt: d.createdAt, size: d.size } : null, d.createdAt || '')
+      else {
+        setEntry(sp, 'meta', s.exists() ? { name: d.name, desc: d.desc || '', tier: d.tier, icon: d.icon, by: d.by, createdAt: d.createdAt, size: d.size } : null, d.createdAt || '')
+        if (s.exists()) setEntry(sp, 'image', d.image ?? null, d.createdAt || '')
+      }
+      emit(); arm()
+    }, () => arm()))
+    watch(onSnapshot(subcol(sp, 'shares'), (qs) => rebuild('share:', qs, (d) => strip(d), (d, id) => `share:${(d.code as string) || id}`), () => arm()))
+    if (kind === 'group') watch(onSnapshot(subcol(sp, 'roles'), (qs) => rebuild('role:', qs, (d) => strip(d), (_d, id) => `role:${id}`), () => arm()))
+    else watch(onSnapshot(subcol(sp, 'memories'), (qs) => rebuild('mem:', qs, (d) => strip(d), (_d, id) => `mem:${id}`), () => arm()))
+  } else {
+    watch(onSnapshot(subcol(sp, 'messages'), (qs) => rebuild('m:', qs, (d) => strip(d), (_d, id) => `m:${id}`), () => arm()))
+    watch(onSnapshot(subcol(sp, 'reads'), (qs) => {
+      for (const k of Object.keys(sp.entries)) if (k.startsWith('read:')) delete sp.entries[k]
+      qs.forEach((d) => setEntry(sp, `read:${d.id}`, d.data().at, d.data().at || ''))
+      emit(); arm()
+    }, () => arm()))
+    watch(onSnapshot(subcol(sp, 'memories'), (qs) => rebuild('mem:', qs, (d) => strip(d), (_d, id) => `mem:${id}`), () => arm()))
+    watch(onSnapshot(subcol(sp, 'drive'), (qs) => rebuild('drive:', qs, (d) => strip(d), (_d, id) => `drive:${id}`), () => arm()))
+  }
+  void unsubs
+  return sp
+}
+
+export async function scan() { await Promise.all([...spaces.values()].map((s) => s.ready)) }
+export async function rescanSpace(sp: Space) { await sp.ready; await sp.reload() }
+
+export async function putSpace(sp: Space, k: string, v: unknown) {
+  const uid = me(); if (!uid) throw new Error('Sign in first')
+  if (sp.kind === 'card' && k === 'card') {
+    await setDoc(parentRef(sp), docData({ ...(v as object), uid, at: (v as { at?: string })?.at || now() }))
+  } else if (sp.kind === 'inbox' && k.startsWith('req:')) {
+    const fromPretty = k.slice(4)
+    const from = canonCode(fromPretty)
+    const cardRef = doc(db, 'cards', from)
+    if (!(await getDoc(cardRef)).exists()) {
+      const p = store.get<{ name?: string; sex?: 'male' | 'female'; coachName?: string }>('profile')
+      await setDoc(cardRef, { code: fromPretty, uid, name: p?.name || 'Me', sex: p?.sex || null, coachName: p?.coachName || null, at: now() })
+    }
+    const ref = doc(db, 'inboxes', sp.docId, 'requests', from)
+    if (v == null) await deleteDoc(ref)
+    else await setDoc(ref, docData({ ...(v as object), from: fromPretty, fromUid: uid }))
+  } else if (sp.kind === 'couple' && k.startsWith('share:')) {
+    await ensureCouple(sp)
+    await writeShare(doc(db, 'couples', sp.docId, 'shares', canonCode(k.slice(6))), k.slice(6), v, uid)
+  } else if ((sp.kind === 'family' || sp.kind === 'group') && k === 'meta') {
+    await writeMeta(sp, v as Record<string, unknown>, uid)
+  } else if (sp.kind === 'group' && k === 'image') {
+    await updateDoc(parentRef(sp), { image: v ?? null })
+  } else if ((sp.kind === 'family' || sp.kind === 'group') && k.startsWith('share:')) {
+    await writeMemberShare(sp, k.slice(6), v, uid)
+  } else if (sp.kind === 'group' && k.startsWith('role:')) {
+    await writeRole(sp, k.slice(5), v as Record<string, unknown> | null, uid)
+  } else if (sp.kind === 'thread' && (k.startsWith('m:') || k.startsWith('mem:') || k.startsWith('read:'))) {
+    await ensureThread(sp)
+    if (k.startsWith('read:')) await setDoc(doc(db, 'threads', sp.docId, 'reads', k.slice(5)), { at: v, uid })
+    else if (k.startsWith('m:')) {
+      if (v == null) return
+      await setDoc(doc(db, 'threads', sp.docId, 'messages', k.slice(2)), docData({ ...(v as object), uid }))
+      void notify(sp, v)
+    } else await writeMemory(doc(db, 'threads', sp.docId, 'memories', k.slice(4)), v, uid)
+  } else if (sp.kind === 'family' && k.startsWith('mem:')) {
+    await writeMemory(doc(db, 'families', sp.docId, 'memories', k.slice(4)), v, uid)
+  } else if (k.startsWith('drive:')) {
+    return
+  } else {
+    throw new Error(`Cannot save ${k}`)
+  }
+  setEntry(sp, k, v)
+  emit()
+}
+
+async function writeShare(ref: ReturnType<typeof doc>, codePretty: string, v: unknown, uid: string) {
+  const canon = canonCode(codePretty)
+  if (v == null) await setDoc(ref, { deleted: true, uid, code: codePretty, canon, at: now() })
+  else await setDoc(ref, docData({ ...(v as object), uid, code: codePretty, canon, deleted: false }) as Record<string, unknown>)
+}
+
+async function ensureCouple(sp: Space) {
+  const ref = parentRef(sp)
+  if ((await getDoc(ref)).exists()) return
+  const [a, b] = sp.docId.split('_')
+  const uids = [await cardUid(a), await cardUid(b)].filter(Boolean) as string[]
+  if (uids.length !== 2 || !uids.includes(me())) throw new Error('Ask them to open the app once so their card is published, then try again.')
+  await setDoc(ref, { codes: [a, b], memberUids: uids, createdAt: now() })
+}
+
+async function ensureThread(sp: Space) {
+  const ref = parentRef(sp)
+  if ((await getDoc(ref)).exists()) return
+  const parts = sp.docId.split('_').slice(1)
+  const uids = [await cardUid(parts[0]), await cardUid(parts[1])].filter(Boolean) as string[]
+  if (uids.length < 2 || !uids.includes(me())) throw new Error('Their card isn’t published yet. Ask them to open the app, then try again.')
+  await setDoc(ref, { memberUids: uids, codes: parts, kind: 'dm', createdAt: now() })
+}
+
+async function writeMeta(sp: Space, v: Record<string, unknown>, uid: string) {
+  const ref = parentRef(sp)
+  const cur = await getDoc(ref)
+  if (!cur.exists()) {
+    const base = {
+      name: v.name, desc: v.desc || '', tier: v.tier || 'C', icon: v.icon || 'squad', by: v.by || '',
+      createdAt: v.createdAt || now(), ownerUid: uid, memberUids: [uid], adminUids: [uid], kickedUids: [], size: 1,
+    }
+    await setDoc(ref, sp.kind === 'family' ? { name: v.name, createdAt: v.createdAt || now(), ownerUid: uid, memberUids: [uid], kickedUids: [], size: 1 } : base)
+    return
+  }
+  const patch: Record<string, unknown> = {}
+  for (const f of ['name', 'desc', 'tier', 'icon', 'by'] as const) if (v[f] !== undefined) patch[f] = v[f]
+  if (Object.keys(patch).length) await updateDoc(ref, patch)
+}
+
+async function writeMemberShare(sp: Space, codePretty: string, v: unknown, uid: string) {
+  const col = sp.kind === 'family' ? 'families' : 'groups'
+  const parent = doc(db, col, sp.docId)
+  const snap = await getDoc(parent)
+  if (!snap.exists()) throw new Error(sp.kind === 'family' ? 'No family found with that code.' : 'No group found with that code.')
+  const members: string[] = snap.data().memberUids || []
+  const shareRef = doc(db, col, sp.docId, 'shares', canonCode(codePretty))
+  if (v == null) {
+    await writeShare(shareRef, codePretty, null, uid)
+    if (members.includes(uid)) await updateDoc(parent, { memberUids: arrayRemove(uid), size: Math.max(0, members.length - 1) })
+    return
+  }
+  if (!members.includes(uid)) {
+    if ((snap.data().kickedUids || []).includes(uid)) throw new Error('An admin removed you. Ask them to add you back.')
+    await updateDoc(parent, { memberUids: arrayUnion(uid), size: members.length + 1 })
+  }
+  await writeShare(shareRef, codePretty, v, uid)
+}
+
+async function writeRole(sp: Space, canon: string, v: Record<string, unknown> | null, uid: string) {
+  const parent = doc(db, 'groups', sp.docId)
+  const snap = await getDoc(parent)
+  if (!snap.exists()) throw new Error('No group found with that code.')
+  const roleRef = doc(db, 'groups', sp.docId, 'roles', canon)
+  const prev = await getDoc(roleRef)
+  const targetUid = (prev.data()?.uid as string) || uid
+  if (v == null) return
+  const members: string[] = snap.data().memberUids || []
+  if (!members.includes(uid) && snap.data().ownerUid !== uid && targetUid === uid) {
+    if ((snap.data().kickedUids || []).includes(uid)) throw new Error('An admin removed you. Ask them to add you back.')
+    await updateDoc(parent, { memberUids: arrayUnion(uid), size: members.length + 1 })
+  }
+  await setDoc(roleRef, docData({ ...v, uid: targetUid, canon, at: v.at || now() }))
+  if (v.kicked && targetUid) await updateDoc(parent, { memberUids: arrayRemove(targetUid), kickedUids: arrayUnion(targetUid), size: Math.max(0, members.filter((x) => x !== targetUid).length) })
+  else if (prev.exists() && prev.data()?.admin !== !!v.admin && targetUid && targetUid !== snap.data().ownerUid) {
+    await updateDoc(parent, v.admin ? { adminUids: arrayUnion(targetUid) } : { adminUids: arrayRemove(targetUid) })
+  }
+}
+
+async function writeMemory(ref: ReturnType<typeof doc>, v: unknown, uid: string) {
+  if (v == null) { await deleteDoc(ref); return }
+  const id = ref.id
+  await setDoc(ref, docData({ ...(v as object), id, uid }))
+}
+
+async function notify(sp: Space, v: unknown) {
+  const m = v as { kind?: string; name?: string; text?: string; from?: string }
+  try {
+    const token = await idToken()
+    await fetch('/api/notify', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        type: m.kind === 'kiss' ? 'kiss' : m.kind === 'nudge' ? 'nudge' : 'message',
+        threadId: sp.docId,
+        title: m.kind === 'kiss' ? `${m.name || 'Your partner'} sent you a kiss` : m.kind === 'nudge' ? `${m.name || 'Your partner'} nudged you` : (m.name || 'New message'),
+        body: m.kind === 'kiss' ? '💋' : m.kind === 'nudge' ? 'Time for your daily snap' : (m.text || 'Sent a message'),
+        url: '#/today',
+      }),
+    })
+  } catch { /* the message is already in Firestore; push can wait */ }
+}
+
+const byteCache = new Map<string, string>()
+export async function putSpaceBytes(sp: Space, bytes: Uint8Array, onProgress?: (p: number) => void): Promise<string[]> {
+  if (sp.kind === 'thread') await ensureThread(sp)
+  const id = crypto.randomUUID()
+  const { type, ext } = sniff(bytes)
+  const path = sp.kind === 'card' ? `shared/cards/${sp.docId}/avatar/${id}.${ext}`
+    : sp.kind === 'thread' ? `shared/threads/${sp.docId}/media/${id}.${ext}`
+    : sp.kind === 'family' ? `shared/families/${sp.docId}/media/${id}.${ext}`
+    : `shared/groups/${sp.docId}/media/${id}.${ext}`
+  await uploadMedia(path, bytes, type, onProgress)
+  return [path]
+}
+export async function spaceBlobUrl(_sp: Space, chunks: string[], mime = 'image/jpeg'): Promise<string> {
+  const ck = chunks.join('|'); const hit = byteCache.get(ck); if (hit) return hit
+  if (chunks.length === 1) {
+    const url = await signedUrl(chunks[0])
+    byteCache.set(ck, url); return url
+  }
+  const parts = await Promise.all(chunks.map(async (id) => new Uint8Array(await (await fetch(await signedUrl(id))).arrayBuffer())))
+  const bytes = new Uint8Array(parts.reduce((a, p) => a + p.length, 0))
+  let o = 0; for (const p of parts) { bytes.set(p, o); o += p.length }
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }))
+  byteCache.set(ck, url); return url
+}

@@ -29,7 +29,9 @@
       "memories": "1oNhqQ6oHccdLFBTnF4KLDcFSz8DbqFet"
     },
     "FIT-TJZK-6QJ9-DRM5": {
-      "dated": {},
+      "dated": {
+        "bodyProgress_2026-11-18": "1L3LI19gGMwTekOh4vsz4XTzNoA9y1bFb"
+      },
       "folder": "1g9-zBjA0L6FrVNK0FC2KElhNLTewcq-z",
       "folderName": "Boody (FIT-TJZK-6QJ9-DRM5)",
       "bodyProgress": "1cBCfOisfUsWCrD_qH4AwUnG9ktoJm4-i",
@@ -39,6 +41,18 @@
       "profile": "1Vj7fXlHjJ-1gWlPNJ_aZ3fYmcnMRz8Sy",
       "chatMedia": "1-mwzipfv7wL42Sh4cceqQQjbHgGsZjBY",
       "memories": "1_QKlqfNAdtk4lnzEiq1_L-jOwIb-Q7b6"
+    },
+    "FIT-9GTP-WP85-6H3A": {
+      "dated": {},
+      "folder": "1Tzc9ttLXUxZAfhl-5xbxjB18efMBceT7",
+      "folderName": "Jojo (FIT-9GTP-WP85-6H3A)",
+      "bodyProgress": "17A-pBrICAlBKsSfUVRb2wKiomUVuOhWU",
+      "food": "1dwnnHEQ0WyqLm9q_D2R3u4_ZnxaEoPIM",
+      "bodyScans": "1uXEogyJ8xnJ-i-BY4FlR_AAKg9_TkSeX",
+      "gymCheckins": "1cieNskYGm4pp2bToQbr6sYKvuVhJ_IPF",
+      "profile": "1MNDzB04vAMueWWhI0dVhj_TmIzQyHJO6",
+      "chatMedia": "1lNsF8xGtbMEFwmo4oXpkdKyVe-bZPXJp",
+      "memories": "1R66wTpKUSd1t0oOskNC_QjdM82bKOB2b"
     }
   }
 }

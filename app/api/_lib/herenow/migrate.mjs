@@ -266,7 +266,7 @@ export async function buildPlan(source, sids, opts = {}) {
 export async function applyPlan(plan, sink) {
   const { db, FieldValue } = sink
   const log = sink.log || (() => {})
-  const out = { written: 0, kept: 0, ledgerSkip: 0, media: 0, mediaSkip: 0, mediaFail: 0, claimedSkip: 0, errors: [] }
+  const out = { written: 0, unchanged: 0, kept: 0, ledgerSkip: 0, media: 0, mediaSkip: 0, mediaFail: 0, claimedSkip: 0, errors: [] }
   // already-claimed accounts: their private data was copied at claim time, never overwrite it
   const claimed = new Set()
   for (const d of plan.docs.filter((x) => x.mode === 'legacy-root')) {
@@ -299,6 +299,11 @@ export async function applyPlan(plan, sink) {
       const ref = db.doc(d.path)
       const root = d.path.split('/').slice(0, 2).join('/')
       if ((d.mode === 'legacy' || d.mode === 'legacy-root') && claimed.has(root)) { out.claimedSkip++; continue }
+      if (d.mode === 'legacy' || d.mode === 'legacy-root' || d.mode === 'upsert') {
+        // unchanged since the last run: no write at all
+        const cur = await ref.get()
+        if (cur.exists && sameFields(cur.data(), d.data, d.mode === 'legacy' ? [] : ['migratedAt'], d.mode === 'legacy')) { out.unchanged++; continue }
+      }
       if (d.mode === 'legacy') { await ref.set(d.data); out.written++; continue }
       if (d.mode === 'legacy-root') { await ref.set(d.data, { merge: true }); out.written++; continue }
       if (d.mode === 'create') {
@@ -314,6 +319,7 @@ export async function applyPlan(plan, sink) {
       if (d.mode === 'owned') {
         // a card/share/role that a real (claimed) account has written since stays theirs
         if (cur.exists && cur.data().uid && !String(cur.data().uid).startsWith('legacy:')) { out.kept++; continue }
+        if (cur.exists && sameFields(cur.data(), d.data, [], false)) { out.unchanged++; continue }
         await ref.set(d.data, { merge: true }); out.written++; continue
       }
       if (d.mode === 'parent') {
@@ -327,16 +333,27 @@ export async function applyPlan(plan, sink) {
         if (d.data.adminUids) patch.adminUids = [...new Set([...(have.adminUids || []), ...d.data.adminUids])]
         if (d.data.kickedUids) patch.kickedUids = [...kicked]
         if (!have.ownerUid && d.data.ownerUid) patch.ownerUid = d.data.ownerUid
+        if (sameFields(have, patch, [], false)) { out.unchanged++; continue }
         await ref.update(patch); out.written++; continue
       }
       throw new Error(`unknown mode ${d.mode}`)
-    } catch (e) { out.errors.push(`${d.path.split('/').slice(0, 2).join('/')}…: ${e.message}`) }
+    } catch (e) { out.errors.push(`${safePath(d.path)}: ${e.message}`) }
   }
   log(out)
   return out
 }
 
 /** Real uid for anyone who already claimed: users/{uid}.legacyCode → uid. */
+const stable = (v) => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x))
+/** Existing doc already holds these fields (exact: and nothing else). */
+function sameFields(have, want, ignore, exact) {
+  const keys = Object.keys(want).filter((k) => !ignore.includes(k) && want[k] !== undefined)
+  if (exact && Object.keys(have).length !== keys.length) return false
+  return keys.every((k) => stable(have[k]) === stable(want[k]))
+}
+/** Path for logs: never shows the Sync ID under legacy/. */
+const safePath = (p) => (p.startsWith('legacy/') ? 'legacy/…' : p.split('/').slice(0, 2).join('/') + '…')
+
 export async function claimedResolver(db, codes) {
   const map = new Map()
   const list = [...new Set(codes.map((c) => canonCode(c)))].filter(Boolean)

@@ -172,6 +172,7 @@ await check('re-run is idempotent: no duplicate media or docs', async () => {
   assert.deepEqual(out.errors, [])
   assert.equal(store.size, before); assert.equal(out.media, 0); assert.equal(out.mediaSkip, before)
   assert.ok(out.ledgerSkip >= 8)
+  assert.equal(out.written, 0, 'a re-run with nothing new writes nothing'); assert.ok(out.unchanged > 0)
   assert.equal((await db.collection(`threads/${TID}/messages`).get()).size, 5)
   assert.equal((await get(`families/${canonCode(FAM)}`)).memberUids.length, 3)
 })

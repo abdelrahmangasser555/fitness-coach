@@ -3,7 +3,9 @@ import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { ChevronLeft, Plus, ImagePlus, Trash2, X, Loader2 } from 'lucide-react'
 import { Sheet, Button, Input, Label } from '@/components/ui'
-import { MediaView, Lightbox } from '@/components/chat'
+import { MediaView } from '@/components/chat'
+import { openViewer } from '@/lib/viewer'
+import { spaceBlobUrl } from '@/lib/spaces'
 import { PeerAvatar } from '@/components/peer-avatar'
 import { Fx } from '@/components/fx'
 import { useRoute, go, toast } from '@/lib/app'
@@ -14,7 +16,7 @@ import { addMemory, deleteMemory, memSpace, uploadMedia, useFastSync, useMemorie
 
 export default function Memories() {
   const route = useRoute(); const scope = route.q.get('s') || 'fam'; const peer = usePeer(scope.startsWith('dm:') ? scope.slice(3) : null); const tv = useTogether()
-  const mems = useMemories(scope); const [sp, setSp] = useState<Space>(); const [add, setAdd] = useState(false); const [box, setBox] = useState<string | null>(null)
+  const mems = useMemories(scope); const [sp, setSp] = useState<Space>(); const [add, setAdd] = useState(false)
   useEffect(() => { void memSpace(scope).then((s) => { setSp(s); return scan() }).catch((e) => toast((e as Error).message)) }, [scope])
   useFastSync()
   const title = scope === 'fam' ? `${tv.family?.name ?? 'Family'} memories` : `You & ${(peer?.name ?? '').split(' ')[0] || 'them'}`
@@ -44,13 +46,12 @@ export default function Memories() {
                     <div className="min-w-0 flex-1"><div className="text-[16px] font-bold leading-tight" dir="auto">{m.title}</div>{m.text && <div className="mt-0.5 whitespace-pre-wrap text-[13.5px] text-muted-foreground" dir="auto">{m.text}</div>}<div className="mt-1 text-[11px] text-muted-foreground">Added by {m.byName}</div></div>
                     {m.by === tv.code && <button aria-label="Delete memory" onClick={async () => { if (confirm('Delete this memory?')) await deleteMemory(scope, m.id) }} className="grid h-8 w-8 place-items-center rounded-full text-muted-foreground"><Trash2 size={15} /></button>}
                   </div>
-                  {m.photos.length > 0 && <div className="no-scrollbar -mx-1 mt-2 flex gap-1.5 overflow-x-auto px-1">{m.photos.map((ph, i) => <div key={i} className="h-40 shrink-0 overflow-hidden rounded-2xl [&_button]:!h-40 [&_button]:!w-auto"><MediaView sp={sp} m={ph} onOpen={setBox} /></div>)}</div>}
+                  {m.photos.length > 0 && <div className="no-scrollbar -mx-1 mt-2 flex gap-1.5 overflow-x-auto px-1">{m.photos.map((ph, i) => <div key={i} className="h-40 shrink-0 overflow-hidden rounded-2xl [&_button]:!h-40 [&_button]:!w-auto"><MediaView sp={sp} m={ph} onOpen={(url, media, origin) => openViewer(m.photos.map((p) => ({ full: p === media ? url : undefined, thumb: p.thumb, name: m.byName, at: m.date, resolve: () => sp ? spaceBlobUrl(sp, p.chunks, p.mime) : Promise.resolve(undefined) })), i, origin)} /></div>)}</div>}
                 </motion.div>))}
             </div>
           </div>))}
       </div>
       <AddMemory open={add} onClose={() => setAdd(false)} scope={scope} />
-      <Lightbox url={box} onClose={() => setBox(null)} />
     </div>
   )
 }

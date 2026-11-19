@@ -2,7 +2,7 @@ import { useState } from 'react'
 // Detailed calendar (More → Detailed calendar, #/calendar?d=YYYY-MM-DD): month grid with per-day markers,
 // and a full timeline for the chosen day (where you were, snaps, food, training, weight, coach notes).
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react'
-import { Card, Chip, Sheet, SectionTitle } from '@/components/ui'
+import { Card, Chip, SectionTitle } from '@/components/ui'
 import { Fx, type FxName } from '@/components/fx'
 import { Thumb } from '@/components/sheets'
 import { VBadge } from '@/components/badges'
@@ -84,7 +84,6 @@ export default function Calendar() {
 }
 
 function DayTimeline({ date, today }: { date: string; today: string }) {
-  const [big, setBig] = useState<string | null>(null)
   const day = getDay(date); const body = store.get<BodyDay>(K.body(date)); const loc = store.get<LocDay>(K.loc(date))
   const plan = store.get<DayPlan>(K.plan(date)); const notes = (store.get<CoachNote[]>(K.notes) ?? []).filter((n) => n.date === date)
   const scans = (store.get<BodyScan[]>(K.scans) ?? []).filter((s) => s.date === date)
@@ -101,20 +100,20 @@ function DayTimeline({ date, today }: { date: string; today: string }) {
   for (const m of meals) items.push({ at: m.time, key: 'm' + m.id, node: (
     <Row fx="food" time={hm(m.time)} tone="var(--fuel)" title={<span className="flex items-center gap-2">{m.title || 'Meal'}<VBadge state={mealV(m)} compact /></span>}
       sub={[m.kcal ? `${Math.round(m.kcal)} kcal` : m.status === 'pending' ? 'Coach is counting…' : null, m.protein ? `${Math.round(m.protein)} g protein` : null, m.source, m.cost ? money(m.cost) : null].filter(Boolean).join(' · ')}
-      img={m.photo} onImg={setBig} extra={m.coachNote ? <div className="mt-1 text-[12.5px] text-muted-foreground">“{m.coachNote}”</div> : m.photoRemoved ? <div className="mt-1 text-[12px] text-muted-foreground">Photo removed by your coach</div> : null} data-tl="meal" />) })
+      img={m.photo} extra={m.coachNote ? <div className="mt-1 text-[12.5px] text-muted-foreground">“{m.coachNote}”</div> : m.photoRemoved ? <div className="mt-1 text-[12px] text-muted-foreground">Photo removed by your coach</div> : null} data-tl="meal" />) })
   for (const s of ss) { const st = sessionStats(s)
     items.push({ at: s.startedAt, key: 's' + s.id, node: (
       <button className="w-full text-left" onClick={() => go(`train?s=${s.id}`)}>
         <Row fx={s.place === 'gym' ? 'atgym' : 'inside'} time={hm(s.startedAt)} tone="var(--train)" title={<span className="flex items-center gap-2">{s.title}{s.endedAt ? <VBadge state={sessionV(s)} compact /> : <Chip tone="train" blink>live</Chip>}</span>}
           sub={[s.endedAt ? `until ${hm(s.endedAt)}` : null, s.minutes ? `${s.minutes} min` : null, `${st.setsDone}/${st.setsTotal} sets`, s.kcal ? `~${s.kcal} kcal` : null].filter(Boolean).join(' · ')}
-          photos={s.proof?.photos} onImg={setBig} extra={s.proof?.text ? <div className="mt-1 text-[12.5px] text-muted-foreground">“{s.proof.text}”</div> : null} data-tl="session" />
+          photos={s.proof?.photos} extra={s.proof?.text ? <div className="mt-1 text-[12.5px] text-muted-foreground">“{s.proof.text}”</div> : null} data-tl="session" />
       </button>) }) }
   for (const w of (day?.workouts ?? []).filter((w) => !w.note?.startsWith('session:'))) items.push({ at: w.time, key: 'w' + w.id, node: <Row fx="workout" time={hm(w.time)} tone="var(--train)" title={w.title} sub={`${w.minutes} min${w.kcal ? ` · ~${w.kcal} kcal` : ''}`} /> })
-  for (const g of (day?.gym ?? []).filter((g) => !g.session)) items.push({ at: g.at, key: 'g' + g.id, node: <Row fx="gymcam" time={hm(g.at)} tone="var(--train)" title={<span className="flex items-center gap-2">Gym check-in<VBadge state={reviewV(g)} compact /></span>} img={g.photo} onImg={setBig} /> })
+  for (const g of (day?.gym ?? []).filter((g) => !g.session)) items.push({ at: g.at, key: 'g' + g.id, node: <Row fx="gymcam" time={hm(g.at)} tone="var(--train)" title={<span className="flex items-center gap-2">Gym check-in<VBadge state={reviewV(g)} compact /></span>} img={g.photo} /> })
   if (body?.photos?.length) { const metas = body.photos.map((id) => store.get<BlobMeta>(K.blob(id))); const at = metas.map((m) => m?.createdAt).filter(Boolean).sort()[0] || date + 'T08:00:00Z'
     const st = snapDayState(body)
-    items.push({ at, key: 'snap', node: <Row fx="photo" time={hm(at)} tone="var(--gold)" title={<span className="flex items-center gap-2">Daily snap{st !== 'none' && <VBadge state={st} compact />}</span>} sub={[`${body.photos.length} photo${body.photos.length > 1 ? 's' : ''}`, metas.map((m) => m?.pose).filter(Boolean).join(', ')].filter(Boolean).join(' · ')} photos={body.photos} onImg={setBig} data-tl="snap" /> }) }
-  for (const s of scans) items.push({ at: date + 'T09:00:00Z', key: 'sc' + s.id, node: <Row fx="bodyscan" time="—" tone="var(--violet)" title="Body scan" sub={[s.weightKg && `${s.weightKg} kg`, s.bodyFatPct && `${s.bodyFatPct}% fat`, s.muscleKg && `${s.muscleKg} kg muscle`].filter(Boolean).join(' · ')} img={s.photo} onImg={setBig} /> })
+    items.push({ at, key: 'snap', node: <Row fx="photo" time={hm(at)} tone="var(--gold)" title={<span className="flex items-center gap-2">Daily snap{st !== 'none' && <VBadge state={st} compact />}</span>} sub={[`${body.photos.length} photo${body.photos.length > 1 ? 's' : ''}`, metas.map((m) => m?.pose).filter(Boolean).join(', ')].filter(Boolean).join(' · ')} photos={body.photos} data-tl="snap" /> }) }
+  for (const s of scans) items.push({ at: date + 'T09:00:00Z', key: 'sc' + s.id, node: <Row fx="bodyscan" time="—" tone="var(--violet)" title="Body scan" sub={[s.weightKg && `${s.weightKg} kg`, s.bodyFatPct && `${s.bodyFatPct}% fat`, s.muscleKg && `${s.muscleKg} kg muscle`].filter(Boolean).join(' · ')} img={s.photo} /> })
   items.sort((a, b) => a.at.localeCompare(b.at))
   const empty = !items.length && !notes.length && !body?.weightKg
   return (
@@ -144,7 +143,6 @@ function DayTimeline({ date, today }: { date: string; today: string }) {
         <button className="font-semibold text-muted-foreground" onClick={() => { history.replaceState(null, '', `#/calendar?d=${addDays(date, -1)}`); window.dispatchEvent(new HashChangeEvent('hashchange')) }}>← {fmtDate(addDays(date, -1), { weekday: 'short', day: 'numeric' })}</button>
         {date < today && <button className="font-semibold text-muted-foreground" onClick={() => { history.replaceState(null, '', `#/calendar?d=${addDays(date, 1)}`); window.dispatchEvent(new HashChangeEvent('hashchange')) }}>{fmtDate(addDays(date, 1), { weekday: 'short', day: 'numeric' })} →</button>}
       </div>
-      <Sheet open={!!big} onClose={() => setBig(null)}>{big && <Thumb id={big} variant="full" className="w-full rounded-3xl" />}</Sheet>
     </div>
   )
 }
@@ -153,7 +151,7 @@ function Mini({ label, value, unit }: { label: string; value: string; unit: stri
   return <Card className="p-2.5"><div className="text-[11px] text-muted-foreground">{label}</div><div className="num text-[18px] font-bold leading-tight">{value}<span className="ml-0.5 text-[11px] font-medium text-muted-foreground">{unit}</span></div></Card>
 }
 
-function Row({ fx, time, title, sub, tone, img, photos, onImg, extra, ...rest }: { fx: FxName; time: string; title: React.ReactNode; sub?: string; tone: string; img?: string; photos?: string[]; onImg?: (id: string) => void; extra?: React.ReactNode; 'data-tl'?: string }) {
+function Row({ fx, time, title, sub, tone, img, photos, extra, ...rest }: { fx: FxName; time: string; title: React.ReactNode; sub?: string; tone: string; img?: string; photos?: string[]; extra?: React.ReactNode; 'data-tl'?: string }) {
   const pics = photos?.length ? photos : img ? [img] : []
   return (
     <div className="flex gap-3" {...rest}>
@@ -162,7 +160,7 @@ function Row({ fx, time, title, sub, tone, img, photos, onImg, extra, ...rest }:
         <div className="flex items-baseline gap-2"><span className="num text-[12px] font-semibold" style={{ color: tone }}>{time}</span><span className="min-w-0 truncate font-semibold">{title}</span></div>
         {sub && <div className="text-[12.5px] text-muted-foreground">{sub}</div>}
         {extra}
-        {pics.length > 0 && <div className="mt-1.5 flex gap-1.5 overflow-x-auto">{pics.map((p) => <span key={p} role="button" onClick={(e) => { e.stopPropagation(); onImg?.(p) }}><Thumb id={p} className="h-16 w-16 shrink-0 rounded-xl" /></span>)}</div>}
+        {pics.length > 0 && <div className="mt-1.5 flex gap-1.5 overflow-x-auto">{pics.map((p) => <Thumb key={p} id={p} view={{ name: typeof title === 'string' ? title : undefined, items: pics.map((id) => ({ id, name: typeof title === 'string' ? title : undefined })) }} className="h-16 w-16 shrink-0 rounded-xl" />)}</div>}
       </div>
     </div>
   )

@@ -72,7 +72,7 @@ export default function Food() {
           {meals.map((e, i) => (
             <motion.div key={e.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}>
               <Card onClick={() => setOpen(e)} className="flex items-center gap-3 p-3">
-                {e.photo ? <Thumb id={e.photo} className="h-16 w-16 shrink-0 rounded-2xl" /> : <div className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-secondary"><Fx name="food" size={40} /></div>}
+                {e.photo ? <Thumb id={e.photo} view={{ name: e.title, at: e.time, items: meals.filter((m) => m.photo).map((m) => ({ id: m.photo, name: m.title, at: m.time })) }} className="h-16 w-16 shrink-0 rounded-2xl" /> : <div className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-secondary"><Fx name="food" size={40} /></div>}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground"><span className="capitalize">{e.slot}</span>·<span>{new Date(e.time).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>·<Src s={e.source} /></div>
                   <div className="truncate font-semibold">{e.title}</div>
@@ -92,7 +92,7 @@ export default function Food() {
 
       <Sheet open={!!open} onClose={() => setOpen(null)} title={open?.title}>
         {open && (<div>
-          {open.photo && <Thumb id={open.photo} variant="full" className="w-full rounded-3xl" />}
+          {open.photo && <Thumb id={open.photo} variant="full" view={{ name: open.title, at: open.time }} className="aspect-[4/3] w-full rounded-3xl" />}
           <div className="mt-3 flex flex-wrap gap-1.5"><Chip><Src s={open.source} /></Chip>{open.place && <Chip>{open.place}</Chip>}{!!open.cost && <Chip tone="gold">{money(open.cost)}</Chip>}<VBadge state={mealV(open)} />{open.confidence && mealV(open) === 'verified' && <Chip>Confidence {open.confidence}</Chip>}</div>
           {mealV(open) === 'pending' && <p className="mt-2 text-[12.5px] text-muted-foreground">{open.userEntered ? 'Your numbers are shown but unverified. ' : ''}Your coach will review the photo and confirm the calories shortly.</p>}
           {open.rejected && open.reviewNote && <p className="mt-2 text-[12.5px] text-destructive">{open.reviewNote}</p>}

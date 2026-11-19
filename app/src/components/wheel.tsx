@@ -23,7 +23,7 @@ export function useContexts(): CtxItem[] {
     const out: CtxItem[] = []
     if (tv.couple && tv.couple.status !== 'left') out.push({ id: 'partner', kind: 'partner', label: `${first(p?.name) || 'You'} & ${first(tv.couple.name) || 'Partner'}`, render: (s, gray) => <img src={charSrc('couple')} alt="" draggable={false} className="object-contain" style={{ width: s, height: s, filter: gray ? 'grayscale(1)' : undefined }} /> })
     if (tv.family) { const rows = shareRows(tv.family.members, tv.code); const r = rows.findIndex((x) => x.me) + 1
-      out.push({ id: 'family', kind: 'family', label: tv.family.name || 'Family', rank: rows.length > 1 && r > 0 ? r : undefined, render: (s, gray) => <img src={charSrc('family')} alt="" draggable={false} className="object-contain" style={{ width: s, height: s, filter: gray ? 'grayscale(1)' : undefined }} /> }) }
+      out.push({ id: 'family', kind: 'family', label: tv.family.name || 'Family', rank: rows.length > 1 && r > 0 ? r : undefined, render: (s, gray) => tv.family?.image ? <img src={tv.family.image} alt="" draggable={false} className="rounded-full object-cover" style={{ width: s, height: s, filter: gray ? 'grayscale(1)' : undefined }} /> : <img src={charSrc('family')} alt="" draggable={false} className="object-contain" style={{ width: s, height: s, filter: gray ? 'grayscale(1)' : undefined }} /> }) }
     for (const g of groups) { const rows = memberRows(g.ranked, tv.code); const r = rows.findIndex((x) => x.me) + 1
       out.push({ id: 'g:' + g.code, kind: 'group', label: g.name, tier: g.tier, rank: rows.length > 1 && r > 0 ? r : undefined, render: (s, gray) => <GroupPic g={g} size={s} gray={gray} /> }) }
     return out

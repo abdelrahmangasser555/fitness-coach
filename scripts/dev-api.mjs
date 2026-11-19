@@ -19,6 +19,7 @@ const { default: google } = await import('../app/api/dev/google.ts')
 const { default: uploadUrl } = await import('../app/api/media/upload-url.ts')
 const { default: signMedia } = await import('../app/api/media/sign.ts')
 const { default: rawMedia } = await import('../app/api/media/raw.ts')
+const { default: progress } = await import('../app/api/progress.ts')
 
 const routes = [
   [/^\/api\/coach\/([^/?]+)/, coach, 'cmd'],
@@ -30,6 +31,7 @@ const routes = [
   [/^\/api\/media\/upload-url$/, uploadUrl],
   [/^\/api\/media\/sign$/, signMedia],
   [/^\/api\/media\/raw$/, rawMedia],
+  [/^\/api\/progress$/, progress],
 ]
 
 function wrap(handler, req, res, query) {

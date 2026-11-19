@@ -123,7 +123,10 @@ export async function space(label: string, secret: string): Promise<Space> {
   } else if (kind === 'family' || kind === 'group') {
     live((onErr) => onSnapshot(parentRef(sp), (s) => {
       const d = s.data() || {}
-      if (kind === 'family') setEntry(sp, 'meta', s.exists() ? { name: d.name, createdAt: d.createdAt, size: d.size } : null, d.createdAt || '')
+      if (kind === 'family') {
+        setEntry(sp, 'meta', s.exists() ? { name: d.name, createdAt: d.createdAt, size: d.size } : null, d.createdAt || '')
+        if (s.exists()) setEntry(sp, 'image', d.image ?? null, d.createdAt || '')
+      }
       else {
         setEntry(sp, 'meta', s.exists() ? { name: d.name, desc: d.desc || '', tier: d.tier, icon: d.icon, by: d.by, createdAt: d.createdAt, size: d.size } : null, d.createdAt || '')
         if (s.exists()) setEntry(sp, 'image', d.image ?? null, d.createdAt || '')
@@ -169,7 +172,7 @@ export async function putSpace(sp: Space, k: string, v: unknown) {
     await writeShare(doc(db, 'couples', sp.docId, 'shares', canonCode(k.slice(6))), k.slice(6), v, uid)
   } else if ((sp.kind === 'family' || sp.kind === 'group') && k === 'meta') {
     await writeMeta(sp, v as Record<string, unknown>, uid)
-  } else if (sp.kind === 'group' && k === 'image') {
+  } else if ((sp.kind === 'group' || sp.kind === 'family') && k === 'image') {
     await updateDoc(parentRef(sp), { image: v ?? null })
   } else if ((sp.kind === 'family' || sp.kind === 'group') && k.startsWith('share:')) {
     await writeMemberShare(sp, k.slice(6), v, uid)
@@ -262,18 +265,21 @@ async function writeRole(sp: Space, canon: string, v: Record<string, unknown> | 
   const snap = await getDoc(parent)
   if (!snap.exists()) throw new Error('No group found with that code.')
   const roleRef = doc(db, 'groups', sp.docId, 'roles', canon)
-  const prev = await getDoc(roleRef)
-  const targetUid = (prev.data()?.uid as string) || uid
   if (v == null) return
   const members: string[] = snap.data().memberUids || []
-  if (!members.includes(uid) && snap.data().ownerUid !== uid && targetUid === uid) {
+  const outsider = !members.includes(uid) && snap.data().ownerUid !== uid
+  // Roles are members-only (rules), so someone joining must be added to the group before reading or writing
+  // their own role. An outsider can only ever write their own role, so it's safe to skip the read for them.
+  if (outsider) {
     if ((snap.data().kickedUids || []).includes(uid)) throw new Error('An admin removed you. Ask them to add you back.')
     await updateDoc(parent, { memberUids: arrayUnion(uid), size: members.length + 1 })
     sp.resub()
   }
+  const prev = outsider ? null : await getDoc(roleRef)
+  const targetUid = (prev?.data()?.uid as string) || uid
   await setDoc(roleRef, docData({ ...v, uid: targetUid, canon, at: v.at || now() }))
   if (v.kicked && targetUid) await updateDoc(parent, { memberUids: arrayRemove(targetUid), kickedUids: arrayUnion(targetUid), size: Math.max(0, members.filter((x) => x !== targetUid).length) })
-  else if (prev.exists() && prev.data()?.admin !== !!v.admin && targetUid && targetUid !== snap.data().ownerUid) {
+  else if (prev?.exists() && prev.data()?.admin !== !!v.admin && targetUid && targetUid !== snap.data().ownerUid) {
     await updateDoc(parent, v.admin ? { adminUids: arrayUnion(targetUid) } : { adminUids: arrayRemove(targetUid) })
   }
 }

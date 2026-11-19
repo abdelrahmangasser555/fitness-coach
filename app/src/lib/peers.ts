@@ -12,16 +12,32 @@ import { getMyCode, hooks, myCodeSync, putSpace, putSpaceBytes, scan, space, spa
 export interface Media { kind: 'image' | 'video' | 'voice'; chunks: string[]; mime: string; bytes: number; w?: number; h?: number; dur?: number; thumb?: string }
 export interface Msg { id: string; from: string; name: string; kind: 'text' | 'kiss' | 'nudge' | 'media'; text?: string; media?: Media; at: string }
 export interface Memory { id: string; by: string; byName: string; date: string; title: string; text?: string; photos: Media[]; at: string }
-export interface Peer { code: string; name: string; sex?: 'male' | 'female'; couple: boolean; share?: Share }
+export interface Peer { code: string; name: string; sex?: 'male' | 'female'; couple: boolean; family?: boolean; group?: boolean; share?: Share }
 
 const dmSecret = (a: string, b: string) => 'DM' + [canonCode(a), canonCode(b)].sort().join('')
 const rid = () => Date.now().toString(36).padStart(9, '0') + '-' + Math.random().toString(36).slice(2, 7)
 
-/** Everyone I can talk to: my active partner plus every family member except me. */
+/** Partner, family, and group members. A person kept once, with the richest link (couple, then family, then group). */
 export function peersOf(tv: ReturnType<typeof useTogether>): Peer[] {
   const out: Peer[] = []
-  if (tv.couple?.status === 'active') out.push({ code: tv.couple.code, name: tv.couple.partner?.name ?? tv.couple.name ?? 'Partner', sex: tv.couple.partner?.sex ?? (tv.couple.sex as Peer['sex']), couple: true, share: tv.couple.partner })
-  for (const m of tv.family?.members ?? []) if (m.code !== tv.code && !out.some((x) => x.code === m.code)) out.push({ code: m.code, name: m.name, sex: m.sex, couple: false, share: m })
+  const put = (p: Peer) => {
+    const i = out.findIndex((x) => canonCode(x.code) === canonCode(p.code))
+    if (i < 0) { out.push(p); return }
+    const cur = out[i]
+    out[i] = { ...cur, couple: cur.couple || p.couple, family: !!(cur.family || p.family), group: !!(cur.group || p.group), share: cur.share ?? p.share, name: cur.name || p.name, sex: cur.sex || p.sex }
+  }
+  if (tv.couple?.status === 'active') put({ code: tv.couple.code, name: tv.couple.partner?.name ?? tv.couple.name ?? 'Partner', sex: tv.couple.partner?.sex ?? (tv.couple.sex as Peer['sex']), couple: true, share: tv.couple.partner })
+  for (const m of tv.family?.members ?? []) if (m.code !== tv.code) put({ code: m.code, name: m.name, sex: m.sex, couple: false, family: true, share: m })
+  const me = tv.code
+  for (const g of store.get<Profile>(K.profile)?.groups ?? []) {
+    const sp = spaceSync('group', g.code)
+    for (const [k, e] of Object.entries(sp?.entries ?? {})) {
+      if (!k.startsWith('share:') || !e.v) continue
+      const s = e.v as Share
+      if (!s.code || (me && canonCode(s.code) === canonCode(me))) continue
+      put({ code: s.code, name: s.name, sex: s.sex, couple: false, group: true, share: s })
+    }
+  }
   return out
 }
 export function usePeers() { return peersOf(useTogether()) }

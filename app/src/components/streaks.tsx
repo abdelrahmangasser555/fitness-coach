@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import { go } from '@/lib/app'
 import { addDays, type CalState } from '@/lib/logic'
 import { markMilestone, newMilestone, type streaksNow } from '@/lib/live'
+import { enqueuePopup, releasePopup } from '@/lib/popup'
 
 type S = ReturnType<typeof streaksNow>
 
@@ -110,8 +111,11 @@ export function Legend() {
 const MS_COPY = { gym: (n: number) => [`${n}-day gym streak!`, 'You kept showing up. That is exactly how the lower belly goes.'], snap: (n: number) => [`${n} days of snaps!`, 'Your timelapse is getting good. Same spot, same light, keep going.'], food: (n: number) => [`${n} week${n > 1 ? 's' : ''} on target!`, 'Eating to plan, even with pizza nights in between. Mashallah.'] }
 export function MilestoneCelebration({ s }: { s: S }) {
   const [m, setM] = useState<{ kind: 'gym' | 'snap' | 'food'; n: number } | null>(null)
-  useEffect(() => { const t = setTimeout(() => setM(newMilestone(s)), 900); return () => clearTimeout(t) }, [s.gym.days, s.snap.days, s.food.weeks])
-  const close = () => { if (m) markMilestone(m.kind, m.n); setM(null) }
+  useEffect(() => {
+    const t = setTimeout(() => { const n = newMilestone(s); if (n) enqueuePopup(() => setM(n)) }, 900)
+    return () => clearTimeout(t)
+  }, [s.gym.days, s.snap.days, s.food.weeks])
+  const close = () => { if (m) markMilestone(m.kind, m.n); setM(null); releasePopup() }
   const [t, b] = m ? MS_COPY[m.kind](m.n) : ['', '']
   return (
     <AnimatePresence>

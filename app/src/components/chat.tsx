@@ -83,12 +83,12 @@ export function Bubble({ mine, children, at, tail, status, wide, reaction }: { m
 }
 
 /** Lazy media (image / video / voice) from a shared space. */
-export function MediaView({ sp, m, onOpen }: { sp?: Space; m: Media; onOpen?: (url: string, m: Media) => void }) {
+export function MediaView({ sp, m, onOpen }: { sp?: Space; m: Media; onOpen?: (url: string, m: Media, origin: DOMRect) => void }) {
   const [url, setUrl] = useState<string>(); const [loading, setLoading] = useState(false)
   const load = async () => { if (url || !sp) return url; setLoading(true); try { const u = await spaceBlobUrl(sp, m.chunks, m.mime); setUrl(u); return u } catch (e) { toast((e as Error).message) } finally { setLoading(false) } }
   useEffect(() => { if (m.kind === 'image' && sp) void load() }, [sp?.id, m.chunks[0]])
   if (m.kind === 'image') return (
-    <button data-media="image" onClick={() => url && onOpen?.(url, m)} className="block overflow-hidden rounded-[18px]" style={{ width: 230, aspectRatio: `${m.w || 4} / ${m.h || 3}`, maxHeight: 320 }}>
+    <button data-media="image" onClick={(e) => url && onOpen?.(url, m, e.currentTarget.getBoundingClientRect())} className="block overflow-hidden rounded-[18px]" style={{ width: 230, aspectRatio: `${m.w || 4} / ${m.h || 3}`, maxHeight: 320 }}>
       <img src={url || m.thumb} className={cn('h-full w-full object-cover transition', !url && 'scale-105 blur-md')} alt="" />
     </button>)
   if (m.kind === 'video') return <VideoView m={m} url={url} load={load} loading={loading} />

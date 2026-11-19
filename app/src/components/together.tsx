@@ -1,5 +1,5 @@
 // Couples & family UI: side-by-side board, head-to-head dominance bars, weekly crown, family avatar wheel, member cards.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ChevronRight, Check, X } from 'lucide-react'
 import { Card, Button, Chip } from './ui'
@@ -10,7 +10,10 @@ import { openSheet } from '@/lib/sheets'
 import { charSrc } from './char'
 import { cn } from '@/lib/utils'
 import { go, toast } from '@/lib/app'
-import { acceptRequest, declineRequest, type Req, type Share } from '@/lib/together'
+import { acceptRequest, declineRequest, myCodeSync, type Req, type Share } from '@/lib/together'
+import { canonCode } from '@/lib/crypto'
+import { spaceBlobUrl, spaceSync } from '@/lib/spaces'
+import { openViewer } from '@/lib/viewer'
 import { addDays } from '@/lib/logic'
 
 const LOC: Record<string, [FxName, string]> = { home: ['home', 'at home'], office: ['office', 'at the office'], out: ['out', 'out'] }
@@ -152,7 +155,7 @@ export function SharedDetails({ s, color = 'var(--violet)' }: { s: Share; color?
     <div className="space-y-3">
       {s.snaps ? (
         <Card className="flex items-center gap-3">
-          {s.snaps.thumb ? <img src={s.snaps.thumb} className="h-20 w-16 rounded-xl object-cover" alt="" /> : <Fx name="photo" size={48} />}
+          <PartnerSnap s={s} />
           <div className="min-w-0 flex-1"><div className="font-semibold">{n}’s latest snap</div><div className="text-[12.5px] text-muted-foreground">{s.snaps.last ? new Date(s.snaps.last + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : 'None yet'} · {s.snaps.count} snaps total</div>
             {s.weight?.change != null && <Chip tone={s.weight.change <= 0 ? 'fuel' : 'gold'} className="mt-1">{s.weight.change > 0 ? '+' : ''}{s.weight.change} kg since start</Chip>}</div>
         </Card>
@@ -173,6 +176,23 @@ export function SharedDetails({ s, color = 'var(--violet)' }: { s: Share; color?
       </Card>
     </div>
   )
+}
+
+function PartnerSnap({ s }: { s: Share }) {
+  const [full, setFull] = useState<string>()
+  const key = s.snaps?.hd?.chunks?.[0]
+  useEffect(() => {
+    const hd = s.snaps?.hd; const me = myCodeSync()
+    if (!hd || !me) return
+    let live = true
+    const sp = spaceSync('circle', 'COUPLE' + [canonCode(me), canonCode(s.code)].sort().join(''))
+    if (!sp) return
+    void spaceBlobUrl(sp, hd.chunks).then((u) => { if (live) setFull(u) }).catch(() => {})
+    return () => { live = false }
+  }, [s.code, key])
+  const src = full || s.snaps?.thumb
+  if (!src) return <Fx name="photo" size={48} />
+  return <button type="button" data-partner-snap aria-label={`${first(s.name)}’s snap`} onClick={(e) => openViewer([{ full: src, thumb: s.snaps?.thumb, name: s.name, at: s.snaps?.last }], 0, e.currentTarget.getBoundingClientRect())}><img src={src} className="h-28 w-20 rounded-xl object-cover" alt="" /></button>
 }
 
 export function RequestBanner({ requests }: { requests: Req[] }) {

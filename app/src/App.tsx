@@ -15,6 +15,8 @@ import { Toast } from '@/components/ui'
 import { Fx } from '@/components/fx'
 import { IcToday, IcFood, IcTrain, IcProgress, IcMore } from '@/components/icons'
 import { FoodSheet, BodyPhotoSheet, ScanSheet, WorkoutSheet } from '@/components/sheets'
+import { ViewerHost } from '@/components/viewer'
+import { Celebrate } from '@/components/celebrate'
 import { StartTrainingSheet } from '@/components/training'
 import Onboarding from '@/screens/Onboarding'
 import Today from '@/screens/Today'
@@ -145,24 +147,24 @@ export default function App() {
   useEffect(() => { if (pendingW && (!user || !profile?.onboarded)) setTimeout(() => toast('Someone shared a workout with you. Sign in first and it’s saved to your account.'), 1200) }, [pendingW && !user])
 
   if (user === undefined || !ready) return <Splash />
-  if (!user) return (<><AuthScreen onClaim={() => { localStorage.setItem('fc.wantClaim', '1'); setClaimTick((n) => n + 1) }} /><Toast msg={toastMsg} /></>)
+  if (!user) return (<><AuthScreen onClaim={() => { localStorage.setItem('fc.wantClaim', '1'); setClaimTick((n) => n + 1) }} /><Toast msg={toastMsg} /><ViewerHost /><Celebrate /></>)
   if (user && store.status.lastSync === null) return <Splash />
   const claimSkip = localStorage.getItem(`fc.claimSkip.${user.uid}`)
   const wantClaim = !!localStorage.getItem('fc.wantClaim') || !!localStorage.getItem('fc.pendingClaim')
   void claimTick
   const needsOnboarding = forceOnboard || !profile?.onboarded
-  if (!forceOnboard && (wantClaim || (needsOnboarding && !invite && !claimSkip))) return (<><ClaimScreen initial={localStorage.getItem('fc.pendingClaim') || ''} onDone={() => { localStorage.removeItem('fc.wantClaim'); localStorage.removeItem('fc.pendingClaim'); localStorage.setItem(`fc.claimSkip.${user.uid}`, '1'); setClaimTick((n) => n + 1) }} onSkip={() => { localStorage.removeItem('fc.wantClaim'); localStorage.removeItem('fc.pendingClaim'); localStorage.setItem(`fc.claimSkip.${user.uid}`, '1'); setClaimTick((n) => n + 1) }} /><Toast msg={toastMsg} /></>)
-  if (needsOnboarding && invite && !fullSetup) return (<><InviteOnboarding key={user.uid} inv={invite} sid={user.uid} onSid={openSid} onDone={() => setInvite(null)} onFull={() => setFullSetup(true)} /><Toast msg={toastMsg} /></>)
-  if (needsOnboarding) return (<><Onboarding key={user.uid} sid={user.uid} onSid={openSid} onDone={() => { setForceOnboard(false); go('today') }} /><Toast msg={toastMsg} /></>)
+  if (!forceOnboard && (wantClaim || (needsOnboarding && !invite && !claimSkip))) return (<><ClaimScreen initial={localStorage.getItem('fc.pendingClaim') || ''} onDone={() => { localStorage.removeItem('fc.wantClaim'); localStorage.removeItem('fc.pendingClaim'); localStorage.setItem(`fc.claimSkip.${user.uid}`, '1'); setClaimTick((n) => n + 1) }} onSkip={() => { localStorage.removeItem('fc.wantClaim'); localStorage.removeItem('fc.pendingClaim'); localStorage.setItem(`fc.claimSkip.${user.uid}`, '1'); setClaimTick((n) => n + 1) }} /><Toast msg={toastMsg} /><ViewerHost /><Celebrate /></>)
+  if (needsOnboarding && invite && !fullSetup) return (<><InviteOnboarding key={user.uid} inv={invite} sid={user.uid} onSid={openSid} onDone={() => setInvite(null)} onFull={() => setFullSetup(true)} /><Toast msg={toastMsg} /><ViewerHost /><Celebrate /></>)
+  if (needsOnboarding) return (<><Onboarding key={user.uid} sid={user.uid} onSid={openSid} onDone={() => { setForceOnboard(false); go('today') }} /><Toast msg={toastMsg} /><ViewerHost /><Celebrate /></>)
 
   const training = store.get<ActiveTraining | null>(K.active)
-  if (training?.id) return (<><Training key={training.id} /><Toast msg={toastMsg} /></>)
+  if (training?.id) return (<><Training key={training.id} /><Toast msg={toastMsg} /><ViewerHost /><Celebrate /></>)
   if (route.path === 'training') { go('train'); return <Splash /> }
   const active = MORE_PATHS.includes(route.path) ? 'more' : ({ gym: 'train', streaks: 'today', snaps: 'progress', pantry: 'food', budget: 'food' } as Record<string, string>)[route.path] ?? route.path
   const Screen = ({ today: Today, food: Food, train: Train, progress: Progress, snaps: SnapReview, streaks: Streaks, together: Together, calendar: Calendar, notifications: Notifications } as Record<string, unknown>)[route.path] as React.ComponentType<any> ?? More
   const st = store.status
   const Full = FULL[route.path]
-  if (Full) return (<><Full /><PeerLive /><PersonSheet code={sheet?.kind === 'person' ? sheet.code : null} onClose={() => setSheet(null)} /><BodyPhotoSheet open={sheet?.kind === 'photo'} onClose={() => setSheet(null)} /><CoachNameSheet open={sheet?.kind === 'coachName'} onClose={() => setSheet(null)} /><FeedbackWatcher /><Toast msg={toastMsg} /></>)
+  if (Full) return (<><Full /><PeerLive /><PersonSheet code={sheet?.kind === 'person' ? sheet.code : null} onClose={() => setSheet(null)} /><BodyPhotoSheet open={sheet?.kind === 'photo'} onClose={() => setSheet(null)} /><CoachNameSheet open={sheet?.kind === 'coachName'} onClose={() => setSheet(null)} /><FeedbackWatcher /><Toast msg={toastMsg} /><ViewerHost /><Celebrate /></>)
 
   return (
     <div className="min-h-dvh md:flex">
@@ -216,7 +218,7 @@ export default function App() {
       <CtxSheets />
       {invite && <InviteConfirm key={invite.t + invite.code} inv={invite} onClose={() => setInvite(null)} />}
       <PeerLive />
-      <Toast msg={toastMsg} />
+      <Toast msg={toastMsg} /><ViewerHost /><Celebrate />
     </div>
   )
 }

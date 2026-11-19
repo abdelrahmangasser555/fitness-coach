@@ -12,8 +12,9 @@ import { PeerAvatar } from './peer-avatar'
 import { cn } from '@/lib/utils'
 import { go, toast, useProfile } from '@/lib/app'
 import { openSheet } from '@/lib/sheets'
+import { openViewer } from '@/lib/viewer'
 import { closeCtx, openCtx, setCtx, useCtxSheet, type CtxSheet } from '@/lib/ctx'
-import { createFamily, familyInviteLink, joinFamily, leaveFamily, linkPartner, peekFamily, unlinkPartner, useTogether, type Share } from '@/lib/together'
+import { createFamily, familyInviteLink, joinFamily, leaveFamily, linkPartner, peekFamily, setFamilyImage, unlinkPartner, useTogether, type Share } from '@/lib/together'
 import { GROUP_ICONS, TIERS, TIER_LABEL, createGroup, groupImage, groupInviteLink, joinGroup, leaveGroup, peekGroup, rank, removeMember, setRole, updateGroup, useGroup, type GroupIcon, type GroupView, type Member, type Tier } from '@/lib/groups'
 import { findCode } from '@/lib/crypto'
 import { store } from '@/lib/store'
@@ -24,8 +25,10 @@ export const groupIconSrc = (n: string, size = 96) => files[`../assets/groups/g-
 export const tierSrc = (t: Tier, size = 40) => files[`../assets/groups/tier-${t.toLowerCase()}-${size > 48 ? 192 : 96}.webp`]
 const first = (n?: string) => (n || '').split(' ')[0] || 'Member'
 
-export function GroupPic({ g, size = 56, gray, className }: { g: Pick<GroupView, 'image' | 'icon'>; size?: number; gray?: boolean; className?: string }) {
-  return <img src={g.image || groupIconSrc(g.icon, size)} alt="" draggable={false} className={cn('shrink-0 select-none rounded-full object-cover', className)} style={{ width: size, height: size, filter: gray ? 'grayscale(1)' : undefined }} />
+export function GroupPic({ g, size = 56, gray, className, view = true }: { g: { image?: string; icon: GroupIcon; name?: string }; size?: number; gray?: boolean; className?: string; view?: boolean }) {
+  const src = g.image || groupIconSrc(g.icon, size)
+  const open = (e: React.MouseEvent) => { if (!g.image) return; e.stopPropagation(); openViewer([{ full: g.image, name: g.name || 'Group', at: 'Group photo' }], 0, (e.currentTarget as HTMLElement).getBoundingClientRect()) }
+  return <img src={src} alt="" draggable={false} onClick={g.image && view ? open : undefined} data-view-group={g.image && view ? '1' : undefined} className={cn('shrink-0 select-none rounded-full object-cover', g.image && view && 'cursor-zoom-in', className)} style={{ width: size, height: size, filter: gray ? 'grayscale(1)' : undefined }} />
 }
 /** C/B/A tiers are pictures only (bronze, silver, gold); S shows its letter. */
 export function TierEmblem({ tier, size = 34, showLabel }: { tier: Tier; size?: number; showLabel?: boolean }) {
@@ -95,7 +98,7 @@ export function FamilyBoard() {
   return (
     <Card className="mt-2" data-family-board>
       <div className="flex items-center gap-2">
-        <img src={charSrc('family')} alt="" className="h-11 w-11 object-contain" />
+        <FamilyPic image={tv.family.image} name={tv.family.name} size={44} owner={!!tv.family.owner} />
         <div className="min-w-0 flex-1"><div className="truncate text-[16px] font-bold">{tv.family.name}</div><div className="text-[11.5px] text-muted-foreground">{rows.length} member{rows.length === 1 ? '' : 's'} · this week’s ranking</div></div>
         <Button size="sm" variant="secondary" onClick={() => openCtx({ kind: 'invite', type: 'f', code: tv.family!.code })} data-invite-family><QrCode size={14} /> Invite</Button>
       </div>
@@ -141,7 +144,7 @@ function InviteSheetBody({ type, code }: { type: 'g' | 'f'; code: string }) {
   const text = `Join ${name} on Fitness Coach: ${link}`
   return (
     <div className="flex flex-col items-center pb-2 text-center" data-invite-sheet={type}>
-      {type === 'g' && g ? <div className="flex items-center gap-2"><GroupPic g={g} size={40} /><b className="text-[16px]">{g.name}</b><TierEmblem tier={g.tier} size={24} /></div> : <div className="flex items-center gap-2"><img src={charSrc('family')} className="h-10 w-10 object-contain" alt="" /><b className="text-[16px]">{name}</b></div>}
+      {type === 'g' && g ? <div className="flex items-center gap-2"><GroupPic g={g} size={40} /><b className="text-[16px]">{g.name}</b><TierEmblem tier={g.tier} size={24} /></div> : <div className="flex items-center gap-2"><FamilyPic image={tv.family?.image} name={name} size={40} /> <b className="text-[16px]">{name}</b></div>}
       <div className="mt-3 rounded-3xl bg-white p-2 shadow-lg"><QR text={link} size={216} /></div>
       <p className="mt-2 max-w-[18rem] text-[12.5px] text-muted-foreground">Scan with a phone camera, or send the link. It opens the app and asks them to confirm.</p>
       <div className="num mt-2 max-w-full truncate rounded-xl bg-secondary px-3 py-1.5 text-[12px]" data-invite-link>{link}</div>
@@ -160,7 +163,7 @@ export function ImagePick({ value, icon, onImage, onIcon }: { value?: string | n
     <div>
       <div className="flex items-center gap-3">
         <button onClick={() => ref.current?.click()} className="relative" data-group-image-pick aria-label="Upload group picture">
-          <GroupPic g={{ image: value ?? undefined, icon }} size={76} />
+          <GroupPic g={{ image: value ?? undefined, icon }} size={76} view={false} />
           <span className="absolute -bottom-1 -right-1 grid h-7 w-7 place-items-center rounded-full bg-[var(--move)] text-white ring-2 ring-popover">{busy ? <span className="h-3 w-3 animate-spin rounded-full border-2 border-white border-t-transparent" /> : <Camera size={14} />}</span>
         </button>
         <div className="text-[12.5px] text-muted-foreground">Upload a picture, or pick one of ours.{value && <button className="ml-1 font-semibold text-[var(--move)]" onClick={() => onImage(null)}>Remove picture</button>}</div>
@@ -267,12 +270,13 @@ function AddMenu() {
   )
 }
 function CreateFamilyBody() {
-  const p = useProfile(); const [name, setName] = useState(''); const [busy, setBusy] = useState(false)
+  const p = useProfile(); const [name, setName] = useState(''); const [image, setImage] = useState<string | null>(null); const [busy, setBusy] = useState(false)
   return (
     <div className="pb-2">
-      <div className="flex items-center gap-3"><img src={charSrc('family')} className="h-20 w-20 object-contain" alt="" /><p className="text-[13px] text-muted-foreground">Everyone keeps their own coach and privacy. You’ll get a link and QR to invite them.</p></div>
+      <div className="flex items-center gap-3">{image ? <img src={image} alt="" className="h-20 w-20 rounded-full object-cover" /> : <img src={charSrc('family')} className="h-20 w-20 object-contain" alt="" />}<p className="text-[13px] text-muted-foreground">Everyone keeps their own coach and privacy. You’ll get a link and QR to invite them.</p></div>
       <Label>Family name</Label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder={`${first(p?.name)} family`} />
-      <Button className="mt-3 w-full" variant="move" disabled={busy} onClick={async () => { setBusy(true); try { await createFamily(name); setCtx('family'); const code = familyCodeNow(); toast('Family created 🎉'); if (code) openCtx({ kind: 'invite', type: 'f', code }); else closeCtx() } catch (e) { toast((e as Error).message) } finally { setBusy(false) } }}><Users size={16} /> Create family</Button>
+      <label className="mt-2 flex items-center gap-2 text-[13px] font-semibold"><Camera size={15} /> Family photo<input type="file" accept="image/*" hidden data-family-create-image onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setImage(await groupImage(f)) }} /></label>
+      <Button className="mt-3 w-full" variant="move" disabled={busy} onClick={async () => { setBusy(true); try { await createFamily(name, image); setCtx('family'); const code = familyCodeNow(); toast('Family created 🎉'); if (code) openCtx({ kind: 'invite', type: 'f', code }); else closeCtx() } catch (e) { toast((e as Error).message) } finally { setBusy(false) } }}><Users size={16} /> Create family</Button>
     </div>
   )
 }
@@ -307,7 +311,7 @@ function GroupOptions({ code }: { code: string }) {
       <div className="mt-1 divide-y divide-border" data-members>
         {g.members.map((m) => { const isMe = m.code === tv.code; const pos = g.ranked.findIndex((x) => x.code === m.code) + 1; return (
           <div key={m.code} className="flex items-center gap-3 py-2.5" data-member={m.name}>
-            <div className="relative">{m.share ? <PeerAvatar s={m.share} size={40} showTimer={false} /> : <ShareAvatar size={40} />}{pos > 0 && <RankBadge n={pos} size={17} className="absolute -bottom-1 -right-1" />}</div>
+            <button type="button" className="relative" disabled={isMe} onClick={() => { if (!isMe) openSheet({ kind: 'person', code: m.code }) }} aria-label={isMe ? 'You' : `Open ${m.name}`}>{m.share ? <PeerAvatar s={m.share} size={40} showTimer={false} /> : <ShareAvatar size={40} />}{pos > 0 && <RankBadge n={pos} size={17} className="absolute -bottom-1 -right-1" />}</button>
             <div className="min-w-0 flex-1"><div className="truncate text-[14px] font-semibold">{isMe ? 'You' : m.name}</div><div className="text-[11.5px] text-muted-foreground">{m.creator ? 'Creator · ' : ''}{m.admin ? 'Admin' : 'Member'}{m.plays ? ' · competing' : ' · not competing'}</div></div>
             {g.isAdmin && !isMe && !m.creator && (<div className="flex gap-1.5">
               <button aria-label={m.admin ? 'Remove admin' : 'Make admin'} data-make-admin={m.name} onClick={() => act(() => setRole(code, m.code, { admin: !m.admin }), m.admin ? `${first(m.name)} is a member now` : `${first(m.name)} is an admin now`)} className="grid h-9 w-9 place-items-center rounded-full bg-secondary">{m.admin ? <ShieldOff size={15} /> : <Crown size={15} />}</button>
@@ -331,10 +335,22 @@ function EditGroup({ g, onDone }: { g: GroupView; onDone: () => void }) {
     </div>
   )
 }
+function FamilyPic({ image, name, size, owner }: { image?: string; name: string; size: number; owner?: boolean }) {
+  const ref = useRef<HTMLInputElement>(null)
+  const open = (e: React.MouseEvent) => { if (!image) return; e.stopPropagation(); openViewer([{ full: image, name, at: 'Family' }], 0, (e.currentTarget as HTMLElement).getBoundingClientRect()) }
+  return (
+    <span className="relative inline-flex shrink-0">
+      {image ? <button type="button" data-family-image onClick={open} aria-label="Family photo"><img src={image} alt="" className="rounded-full object-cover" style={{ width: size, height: size }} /></button> : <img src={charSrc('family')} alt="" className="object-contain" style={{ width: size, height: size }} />}
+      {owner && <button type="button" aria-label="Change family photo" data-family-image-pick onClick={() => ref.current?.click()} className="absolute -bottom-1 -right-1 grid h-6 w-6 place-items-center rounded-full bg-secondary ring-1 ring-border"><Camera size={12} /></button>}
+      <input ref={ref} type="file" accept="image/*" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { await setFamilyImage(await groupImage(f)); toast('Family photo updated') } catch (err) { toast((err as Error).message) } }} />
+    </span>
+  )
+}
 function FamilyOptions() {
   const tv = useTogether(); if (!tv.family) return null
   return (
     <div className="pb-2" data-family-options>
+      <div className="mb-3 flex items-center gap-3"><FamilyPic image={tv.family.image} name={tv.family.name} size={64} owner={!!tv.family.owner} /><div><div className="text-[16px] font-bold">{tv.family.name}</div><div className="text-[12px] text-muted-foreground">{tv.family.owner ? 'You can change the family photo' : 'Family photo'}</div></div></div>
       <div className="grid grid-cols-2 gap-2">
         <Button variant="secondary" onClick={() => openCtx({ kind: 'invite', type: 'f', code: tv.family!.code })}><QrCode size={15} /> Invite</Button>
         <Button variant="secondary" onClick={() => { closeCtx(); go('together') }}><Shield size={15} /> Privacy</Button>

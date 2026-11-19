@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { feedback } from '@/lib/feedback'
-import { Camera, Check, ImagePlus, Loader2, Trash2 } from 'lucide-react'
+import { Camera, Check, Loader2, Trash2 } from 'lucide-react'
 import { Button, Chip, Input, Label, Segmented, Sheet, Textarea } from './ui'
 import { Fx, type FxName } from './fx'
 import { saveImage, useImage } from '@/lib/hooks'
-import { K, uid, today, type BodyDay, type BodyScan, type FoodEntry, type Session, type Source, type WorkoutLog } from '@/lib/model'
+import { openViewer, type ViewImage } from '@/lib/viewer'
+import { K, uid, today, type BodyScan, type FoodEntry, type Session, type Source, type WorkoutLog } from '@/lib/model'
 import { store } from '@/lib/store'
 import { toast, updateDay } from '@/lib/app'
 import { cn } from '@/lib/utils'
@@ -95,35 +96,7 @@ export function FoodSheet({ open, onClose, date = today(), edit, session, onSave
   )
 }
 
-export function BodyPhotoSheet({ open, onClose, date = today() }: { open: boolean; onClose: () => void; date?: string }) {
-  const [file, setFile] = useState<File | null>(null)
-  const [pose, setPose] = useState('front')
-  const [weight, setWeight] = useState(''); const [waist, setWaist] = useState('')
-  const [busy, setBusy] = useState(false); const [prog, setProg] = useState(0)
-  useEffect(() => { if (open) { setFile(null); setWeight(''); setWaist('') } }, [open])
-  const save = async () => {
-    if (!file) { toast('Take your daily snap first'); return }
-    setBusy(true)
-    try {
-      let id: string | undefined
-      if (file) id = (await saveImage(file, 'body', { date, pose }, setProg)).id
-      await store.update<BodyDay>(K.body(date), (b) => ({ date, photos: [...(b?.photos || []), ...(id ? [id] : [])], weightKg: weight ? +weight : b?.weightKg, waistCm: waist ? +waist : b?.waistCm, note: b?.note, verified: undefined, rejected: undefined }))
-      feedback('success'); toast('Snap saved. Pending coach review'); onClose()
-    } catch (e) { toast((e as Error).message) } finally { setBusy(false); setProg(0) }
-  }
-  return (
-    <Sheet open={open} onClose={onClose} title={<span className="flex items-center gap-2"><Fx name="photo" size={28} />Daily snap</span>}>
-      <Segmented className="mb-3" value={pose} onChange={setPose} options={[{ value: 'front', label: 'Front' }, { value: 'side', label: 'Side' }, { value: 'back', label: 'Back' }]} />
-      <PhotoPick file={file} setFile={setFile} label="Same spot, same light, every day" big />
-      <div className="grid grid-cols-2 gap-2">
-        <div><Label hint="optional">Weight (kg)</Label><Input inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value.replace(/[^\d.]/g, ''))} placeholder="—" /></div>
-        <div><Label hint="optional">Waist (cm)</Label><Input inputMode="decimal" value={waist} onChange={(e) => setWaist(e.target.value.replace(/[^\d.]/g, ''))} placeholder="—" /></div>
-      </div>
-      <p className="mt-3 px-1 text-[12px] text-muted-foreground">Only the photo is needed. Weight is optional and stays unverified until your coach reviews the snap. Tip: mornings, same spot, same light.</p>
-      <Button size="lg" variant="train" className="mb-2 mt-4 w-full" onClick={save} disabled={busy}>{busy ? <><Loader2 className="animate-spin" size={18} /> {prog ? `Uploading ${Math.round(prog * 100)}%` : 'Saving…'}</> : <><ImagePlus size={18} /> Save check-in</>}</Button>
-    </Sheet>
-  )
-}
+export { BodyPhotoSheet } from './snap-guide'
 
 export function ScanSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [f, setF] = useState<Record<string, string>>({})
@@ -188,7 +161,17 @@ export function WorkoutSheet({ open, onClose, session, date = today() }: { open:
   )
 }
 
-export function Thumb({ id, className, variant = 'thumb' }: { id?: string; className?: string; variant?: 'thumb' | 'full' }) {
+export function Thumb({ id, className, variant = 'thumb', view }: { id?: string; className?: string; variant?: 'thumb' | 'full'; view?: { items?: ViewImage[]; name?: string; at?: string } | boolean }) {
   const { url } = useImage(id, variant)
-  return url ? <img src={url} className={cn('object-cover', className)} draggable={false} /> : <div className={cn('shimmer bg-secondary', className)} />
+  const img = url ? <img src={url} className={cn('h-full w-full object-cover', !view && className)} draggable={false} /> : <div className={cn('shimmer bg-secondary', !view && className, view && 'h-full w-full')} />
+  if (!view || !id) return url ? <img src={url} className={cn('object-cover', className)} draggable={false} /> : <div className={cn('shimmer bg-secondary', className)} />
+  const open = (e: React.MouseEvent) => {
+    e.stopPropagation()
+    const meta = view === true ? {} : view
+    const self: ViewImage = { id, name: meta.name, at: meta.at }
+    const items = meta.items?.length ? meta.items : [self]
+    const i = Math.max(0, items.findIndex((x) => x.id === id))
+    openViewer(items, i, (e.currentTarget as HTMLElement).getBoundingClientRect())
+  }
+  return <button type="button" data-view={id} onClick={open} className={cn('block overflow-hidden p-0 text-left', className)}>{img}</button>
 }

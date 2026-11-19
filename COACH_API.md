@@ -119,6 +119,7 @@ Uses the here.now owner API with the key in `~/.herenow/config.json`. All output
 * Named workouts: `templates` → the user's `ex:templates` (name, place, items, shared?, imported?).
 * Adaptive timing: `adapt [days=14]` (alias `habits-explain`) → today's reminder times with the reason for each (`fixed`, `patterns`, `habit (n samples)`, `coach override until …`), learned habits, engagement, the `coach:adapt` log and every recent send with opened/acted. `adapt-set <photo|workout|streakCheck|tip|meals> <HH:MM[,HH:MM]|off> --reason "…" [--days N]` writes `coach:timing` and logs a `coach-set` entry; `adapt-set clear --reason "…"` removes the overrides. Always give a reason; the app shows it.
 * Training: `sessions [days=14] [--full]` (newest first, with status active/pending/verified/rejected, sets, volume, proof), `session <id>` (one session with every exercise and set)
+* Progress: `game` → the same JSON as `GET /api/progress` (`xp`, `level`, `quests`, `achievements`, `prs`, `week`, `weight`). Computed, not stored. Rest the user picked per exercise is `train:rest`.
 * Any command accepts `--user <8-char id>` (from `tick` output) instead of `--sid`, so routine logs never contain Sync IDs.
 * Hourly sync job:
   1. `pending` → `{meals: [pending FoodEntry + date], blobs: [images not yet in Drive]}`

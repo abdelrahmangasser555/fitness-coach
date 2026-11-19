@@ -287,6 +287,15 @@ export async function dispatch(cmd: string, bag: Bag | null, args: string[], fla
     case 'users-scan': { const qs = await db.collection('users').get(); return { added: qs.docs.filter((d) => d.data().signal?.hello).map((d) => ({ u: d.id.slice(0, 8), name: d.data().profile?.name || null })), users: qs.size } }
     case 'plan': { const S = need(); const p = readJson(args[1]); p.date = args[0]; p.by = 'coach'; p.updatedAt = new Date().toISOString(); return { id: await putKey(S, `plan:${args[0]}`, p) } }
     case 'profile-patch': { const S = need(); const p = { ...((val(S, 'profile') as any) || {}), ...readJson(args[0]) }; return { id: await putKey(S, 'profile', p) } }
+    case 'game': {
+      const S = need()
+      const date = String(flag(flags, 'date', today()))
+      const { gameFromEntries } = await import('../../src/lib/game.ts')
+      const { ranksForAccount } = await import('./ranks.ts')
+      const base = gameFromEntries(S.state, date)
+      const ranks = await ranksForAccount(S.root.profile, S.code, base.week.score)
+      return gameFromEntries(S.state, date, { ranks })
+    }
     case 'summary': {
       const S = need(); const date = flag(flags, 'date', today()) as string; const p = val(S, 'profile') as any; const day = (val(S, `day:${date}`) as any) || { meals: [], workouts: [] }
       const sum = (day.meals || []).reduce((a: any, m: any) => ({ kcal: a.kcal + (m.kcal || 0), protein: a.protein + (m.protein || 0) }), { kcal: 0, protein: 0 })

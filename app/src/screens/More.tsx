@@ -8,6 +8,7 @@ import { Bar, Button, Card, Chip, Empty, Input, Label, SectionTitle, Segmented }
 import { Fx, type FxName } from '@/components/fx'
 import { Char } from '@/components/char'
 import { Avatar, AvatarPicker } from '@/components/avatar'
+import { openViewer } from '@/lib/viewer'
 import { signOut, requestDeletion } from '@/lib/account'
 import { SpendLine } from '@/components/charts'
 import { useKey, useStoreVersion } from '@/lib/hooks'
@@ -137,7 +138,7 @@ function Settings({ onRerunSetup, onSignOut }: Props) {
     <div>
       <Back title="Settings" />
       <SectionTitle>Profile</SectionTitle>
-      <Card className="flex items-center gap-3"><Avatar id={p.avatar} sex={p.sex} size={60} ring="var(--gold)" /><div className="min-w-0 flex-1"><div className="font-semibold">{p.name || 'You'}</div><div className="text-[13px] text-muted-foreground">{[p.age && `${p.age} yrs`, p.heightCm && `${p.heightCm} cm`, p.weightKg && `${p.weightKg} kg`].filter(Boolean).join(' · ') || 'Age, height and weight missing'}</div></div><Button size="sm" variant="secondary" onClick={() => setEditing(true)} data-edit-profile><RotateCcw size={14} /> Edit</Button></Card>
+      <Card className="flex items-center gap-3"><button type="button" aria-label="View profile photo" onClick={(e) => { if (!p.avatar) return; openViewer([{ id: p.avatar, name: p.name || 'You', at: 'Profile' }], 0, e.currentTarget.getBoundingClientRect()) }}><Avatar id={p.avatar} sex={p.sex} size={60} ring="var(--gold)" /></button><div className="min-w-0 flex-1"><div className="font-semibold">{p.name || 'You'}</div><div className="text-[13px] text-muted-foreground">{[p.age && `${p.age} yrs`, p.heightCm && `${p.heightCm} cm`, p.weightKg && `${p.weightKg} kg`].filter(Boolean).join(' · ') || 'Age, height and weight missing'}</div></div><Button size="sm" variant="secondary" onClick={() => setEditing(true)} data-edit-profile><RotateCcw size={14} /> Edit</Button></Card>
       <ProfileEditSheet open={editing} onClose={() => setEditing(false)} p={p} onFullSetup={onRerunSetup} />
       <Card className="mt-2"><div className="mb-2 text-[13px] font-semibold">Profile picture</div><AvatarPicker value={p.avatar} sex={p.sex} onChange={(id) => updateProfile((x) => ({ ...x, avatar: id }))} /><p className="mt-2 text-[12px] text-muted-foreground">A photo, or a still from a short video. Used in comparisons and couples / family views.</p></Card>
       <SectionTitle sub={p.targets?.setBy === 'coach' ? 'Set by your coach' : 'Auto-calculated (Mifflin-St Jeor, ~18% deficit)'}>Daily targets</SectionTitle>

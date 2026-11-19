@@ -17,7 +17,7 @@ const seedImg = (id?: string) => (id ? IMG[`../assets/pantry/${id}.webp`] : unde
 const WHERE: { value: Where; label: string }[] = [{ value: 'fridge', label: 'Fridge' }, { value: 'cupboard', label: 'Cupboard' }, { value: 'freezer', label: 'Freezer' }]
 
 export function PantryImg({ it, size = 56, className }: { it: Pick<PantryItem, 'photo' | 'seed' | 'item' | 'emoji'>; size?: number; className?: string }) {
-  if (it.photo) return <Thumb id={it.photo} className={cn('rounded-2xl', className)} />
+  if (it.photo) return <Thumb id={it.photo} view={{ name: it.item, at: 'Pantry' }} className={cn('rounded-2xl', className)} />
   const s = seedOf(it); const src = seedImg(s?.img ? s.id : undefined)
   if (src) return <img src={src} alt="" width={size} height={size} className={cn('object-contain drop-shadow-sm', className)} draggable={false} />
   return <div className={cn('grid place-items-center rounded-2xl bg-[radial-gradient(circle_at_30%_25%,color-mix(in_oklab,var(--fuel)_30%,transparent),color-mix(in_oklab,var(--fuel)_8%,var(--secondary)))]', className)} style={{ width: size, height: size, fontSize: size * 0.55 }}>{it.emoji || s?.emoji || '🥫'}</div>
@@ -64,11 +64,13 @@ export default function PantryScreen() {
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
           {shown.map((it) => (
             <Card key={it.id} className={cn('relative p-3', isOut(it) && 'opacity-55')} data-pantry-item={it.item}>
-              <button className="flex w-full flex-col items-center text-center" onClick={() => setEdit(it)}>
-                <PantryImg it={it} size={64} className="h-16 w-16" />
-                <div className="mt-1.5 line-clamp-1 font-semibold">{it.item}</div>
-                <div className="text-[12px] text-muted-foreground">{isOut(it) ? 'Finished' : fmtAmt(it) || 'Some'}{isLow(it) && !isOut(it) ? ' · low' : ''}</div>
-              </button>
+              <div className="flex w-full flex-col items-center text-center">
+                <span className="relative z-10" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}><PantryImg it={it} size={64} className="h-16 w-16" /></span>
+                <button className="mt-1.5 w-full" onClick={() => setEdit(it)}>
+                  <div className="line-clamp-1 font-semibold">{it.item}</div>
+                  <div className="text-[12px] text-muted-foreground">{isOut(it) ? 'Finished' : fmtAmt(it) || 'Some'}{isLow(it) && !isOut(it) ? ' · low' : ''}</div>
+                </button>
+              </div>
               {it.amount != null && <div className="mt-2 flex items-center justify-between">
                 <button aria-label="Less" data-minus onClick={() => bump(it, -1)} className="grid h-8 w-8 place-items-center rounded-full bg-secondary"><Minus size={15} /></button>
                 <span className="num text-[13px] font-semibold">{fmtAmt(it)}</span>

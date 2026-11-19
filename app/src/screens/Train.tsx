@@ -173,7 +173,7 @@ function SessionBody({ s }: { s: TrainingSession }) {
 
       <SectionTitle sub={v === 'verified' ? 'Verified by your coach' : v === 'pending' ? 'Waiting for your coach' : 'Not verified'}>Proof</SectionTitle>
       <Card>
-        {s.proof.photos.length ? <div className="flex gap-2 overflow-x-auto">{s.proof.photos.map((p) => <Thumb key={p} id={p} className="h-24 w-24 shrink-0 rounded-2xl" />)}</div> : <div className="text-[13px] text-muted-foreground">No snaps.</div>}
+        {s.proof.photos.length ? <div className="flex gap-2 overflow-x-auto">{s.proof.photos.map((p) => <Thumb key={p} id={p} view={{ name: s.title, at: s.date, items: s.proof.photos.map((id) => ({ id, name: s.title, at: s.date })) }} className="h-24 w-24 shrink-0 rounded-2xl" />)}</div> : <div className="text-[13px] text-muted-foreground">No snaps.</div>}
         {s.proof.text?.trim() && <div className="mt-3 rounded-2xl bg-secondary/70 px-3 py-2 text-[13.5px]">“{s.proof.text.trim()}”</div>}
       </Card>
 
@@ -197,7 +197,7 @@ function SessionBody({ s }: { s: TrainingSession }) {
         <Card className="divide-y divide-border p-0">
           {meals.map((m) => (
             <div key={m.id} className="flex items-center gap-3 px-3.5 py-3">
-              {m.photo ? <Thumb id={m.photo} className="h-12 w-12 rounded-xl" /> : <Fx name="food" size={44} />}
+              {m.photo ? <Thumb id={m.photo} view={{ name: m.title, at: m.time }} className="h-12 w-12 shrink-0 rounded-xl" /> : <Fx name="food" size={44} />}
               <div className="min-w-0 flex-1"><div className="truncate font-semibold">{m.title}</div><div className="text-[12px] text-muted-foreground">{time(m.time)}{m.kcal ? ` · ${m.kcal} kcal` : ''}</div></div>
               <VBadge state={mealV(m)} compact />
             </div>

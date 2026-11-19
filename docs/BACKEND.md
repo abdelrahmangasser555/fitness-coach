@@ -130,6 +130,7 @@ All coach routes take `Authorization: Bearer $COACH_API_TOKEN` and JSON `{ args,
 | POST | `/api/account/claim` | the signed-in user. Body `{ syncId }`. Copies `legacy/{canon}` onto this uid. Idempotent for the same uid. Does not delete here.now or the legacy doc |
 | GET | `/api/cron/remind` | `Authorization: Bearer $CRON_SECRET` or `?secret=`. Vercel Cron every 15 minutes |
 | POST | `/api/dev/google` | **emulator only**. Mints a custom token so tests can press “Continue with Google” |
+| GET | `/api/progress` | the signed-in user. XP, level, weekly quests, achievements, personal records. Rankings (partner, family, groups they compete in) are read server-side and passed through `ranksFor`, the same helper the app uses, so a group win matches. `POST /api/coach/game` returns the same shape. |
 
 `tick` with nobody waiting returns `{"work":false}` without loading accounts. `signal.chat` is `pendingChat` and skips the 10-minute quiet period. `chat-reply` writes the coach message and pushes immediately.
 
@@ -143,72 +144,7 @@ Scheduled meal, snap and workout reminders run on the cron, not on `tick`.
 - Ranking points are the `weekScore` inside each member’s share snapshot (computed on the device from verified streaks). The shape is in `app/src/lib/logic.ts` (`weekScore`).
 - Pushes for chat, kiss and nudge are requested from `/api/notify` after the message is written. The cron covers reminders.
 - Account deletion is `/api/account/delete`, not a local flag.
-
-## Local emulator
-
-```bash
-npx firebase emulators:start --only auth,firestore --project demo-fitness-coach
-node --experimental-strip-types scripts/dev-api.mjs
-cd app && npx vite --mode emulator --host 127.0.0.1 --port 5173
-node scripts/rules.test.mjs   # or emulators:exec, see the script header
-node scripts/verify_firebase.mjs
-```
-
-Always pass `--project demo-fitness-coach` for emulators. `.firebaserc` default is the live project so a bare `firebase deploy` would target production. Do not deploy from here.
-
-## Deploy (after review)
-
-1. AWS env on Vercel: `AWS_REGION=eu-central-1`, `S3_BUCKET=fitness-coach-media-euc1`, access key and secret. Leave `CLOUDFRONT_DOMAIN` empty until account verification finishes; reads use S3 presigned GET URLs. When the distribution exists, set `CLOUDFRONT_DOMAIN`, `CLOUDFRONT_KEY_PAIR_ID` and `CLOUDFRONT_PRIVATE_KEY` together. Bucket CORS is already in place.
-2. `VITE_FIREBASE_VAPID_KEY` turns on web push. Without it, subscribe is a no-op; chat still arrives while the app is open.
-3. Deploy Firestore rules and indexes from the repo root. There are no Storage rules.
-
-```bash
-npx firebase deploy --only firestore:rules,firestore:indexes --project shining-sol-392312
-```
-
-4. Vercel builds `app/` (Vite → `dist`) and picks up `app/api`. Confirm the project root stays `app`. A repo-root `vercel.json` is not used.
-5. Cron is declared in `app/vercel.json` (`*/15 * * * *` → `/api/cron/remind`). `CRON_SECRET` must match.
-6. Coach machine: `COACH_API_URL=https://fitness-coach-steel-omega.vercel.app` and `COACH_API_TOKEN` in the environment or `~/.fitness-coach/config.json` as `apiUrl` and `coachToken`. Then `node scripts/coach.mjs tick`.
-
-## Migration
-
-Code: `app/api/_lib/herenow/` (`crypto.mjs` decrypts here.now records, `migrate.mjs` builds and applies the plan). CLI: `scripts/migrate-herenow-to-firebase.mjs`. Accounts come from `~/.fitness-coach/config.json` `sid` plus `users.json` (minus `ignore`), or `--sid FIT-…` (repeatable). The output never prints Sync IDs. The script only reads here.now.
-
-```bash
-npm run migrate:dry                                                    # read-only counts, writes nothing anywhere
-FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node --experimental-strip-types scripts/migrate-herenow-to-firebase.mjs   # emulator; media goes to /tmp/fc-migration-media
-node --experimental-strip-types scripts/migrate-herenow-to-firebase.mjs --write-production   # real Firestore + S3, only after review
-npm run test:migrate                                                   # emulator test with an encrypted here.now-shaped fixture
-```
-
-Without `--dry-run` the script refuses to run unless the emulator is set or `--write-production` is passed.
-
-What it copies:
-
-- Per person: `legacy/{canonSyncId}` (profile, code) and every key under `legacy/{canonSyncId}/{col}/{id}`, using the same mapping as `users/{uid}`. Photos and thumbnails go to `users/legacy-<CODE>/media/…` in S3. Avatars go to `shared/cards/<CODE>/avatar/…`.
-- Cards and inbox requests.
-- Couples, families (shares, memories with photos to `shared/families/<F>/media/…`, family photo) and groups (meta, image, shares, roles). Kicked members are left out of `memberUids`, and admins are kept.
-- DM threads `threads/DM_{A}_{B}` (partner, family and group peers, and inbox senders): messages (text, kiss, nudge, media), reads, memories and drive entries. Chat images, videos and voice notes go to `shared/threads/<tid>/media/…` with a content type sniffed from the bytes (jpeg/png/webp, mp4/webm/quicktime, webm/ogg/m4a/mp3 audio).
-- People without a Sync ID get the stand-in uid `legacy:<CANONCODE>`.
-
-Idempotence:
-
-- Media is skipped when the S3 object already exists.
-- Messages, memories and other created docs are write-once, tracked in a ledger at `meta/migration/written/{sha}`. A re-run does not bring back something that was deleted after the migration.
-- Docs that already belong to a real uid are not overwritten. Member lists are merged as unions.
-- Claimed `legacy/` roots are skipped.
-
-Claim: after the first sign-in, “I have an old Sync ID” calls `/api/account/claim`. It copies `legacy/{sid}` into `users/{uid}` and sets `legacyCode` and `legacySid`, which clients cannot write. It then swaps `legacy:<CODE>` (and the older `legacy:<sid>`) for the real uid in cards, couples, families, groups and threads (members, owner, admins, kicked) and in shares, roles, messages, memories, reads and inbox requests. `media-access` lets that uid read `users/legacy-<CODE>/…`. If the script never ran for that Sync ID, the claim migrates it on demand from the public here.now data (turn this off with `HERENOW_ON_DEMAND=0`). The same uid can claim again. A different uid cannot take an ID that is already claimed.
-
-## Known gaps
-
-- CloudFront is waiting on AWS account verification, so `CLOUDFRONT_DOMAIN` stays unset and `/api/media/sign` returns 6-hour S3 presigned GET URLs. Setting the domain switches that response to CloudFront signed URLs. Local tests use the in-memory adapter and do not call AWS.
-- Web push needs `VITE_FIREBASE_VAPID_KEY`. The cron and `/api/notify` already send FCM data messages; devices subscribe once the key is set.
-- `history` records coach writes, not every client edit.
-- `compact` and `gc-blobs` are no-ops. Firestore does not have the old record cap.
-- The coach still files images to Google Drive. Folder ids live on `users/{uid}.drive`.
-- Voice notes and videos are stored for people. The coach API does not transcribe them.
-- The here.now data has records from owners with no known Sync ID, mostly test accounts. They are migrated only when someone claims that Sync ID (on demand).
-- An on-demand claim reads all of here.now's public data, and the endpoint has no rate limit. Large media copies may run into the Vercel function time limit, so for real people, run the script before they claim.
-- A family whose owner was never migrated keeps `ownerUid` null until the owner claims.
-- Old Web Push subscriptions are copied but not used. FCM tokens are read from `devices/{id}.value.token`; before this fix, push was never sent.
+- Progress XP is computed, not stored. `GET /api/progress` and `coach.mjs game` both call `gameFromEntries` in `app/src/lib/game.ts`. A verified session is 50 XP, a session still awaiting review is 10, a verified snap day is 20, a verified on-target food day is 25, each whole kilogram toward the target weight is 40, each personal record (up to 12) is 30, and a week finished in 1st place is 40. Level 1 starts at 0 XP; the next level costs 100, then 80 + level × 40. Rest preferences live at `train:rest` as `{ [exerciseId]: seconds }` and never drop below 15 when adjusted.
+- Rest per exercise is the key `train:rest` (`users/{uid}/state/train:rest`, value `{ [exerciseId]: seconds }`, floor 15 s). −15s/+15s change the saved value for the exercise whose set was just ticked; Reset deletes that entry so the library default applies again.
+- Level-up and achievement celebrations are device-side only. The baseline is `localStorage["fc.game.<uid>"]`, written quietly after the first sync, so a new phone or a fresh sign-in never "levels up" from 1. Ranks used for the `group-win` achievement come from the device's view of partner, family and group scores; `/api/progress` has no ranks, so that one badge can differ server-side.
+- Group join: the joining user is added to `groups/{code}.memberUids` before their role is read or written (roles are members-only in the rules).

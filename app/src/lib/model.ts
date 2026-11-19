@@ -98,6 +98,7 @@ export const K = {
   patterns: 'patterns',
   session: (id: string) => `session:${id}`,
   active: 'train:active',
+  rest: 'train:rest',
   lastRun: 'coach:lastRun',
   habits: 'coach:habits',
   nack: (d: string, dev: string) => `nack:${d}:${dev}`,

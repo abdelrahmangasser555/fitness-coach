@@ -5,8 +5,9 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { MessageCircle, Camera, Heart, ChevronRight, Check, Mic, Image as ImageIcon, Video } from 'lucide-react'
 import { Sheet } from './ui'
 import { Fx, type FxName } from './fx'
-import { PeerAvatar, trainingOf, useNow } from './peer-avatar'
+import { PeerAvatar, trainingOf, useHdAvatar, useNow } from './peer-avatar'
 import { go, toast } from '@/lib/app'
+import { openViewer } from '@/lib/viewer'
 import { coachLabel, cn } from '@/lib/utils'
 import { feedback } from '@/lib/feedback'
 import { sendKiss, sendNudge, usePeer, useThread, type Msg } from '@/lib/peers'
@@ -18,10 +19,11 @@ const ago = (iso: string) => { const m = Math.round((Date.now() - Date.parse(iso
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
 export function PersonSheet({ code, onClose }: { code: string | null; onClose: () => void }) {
-  const peer = usePeer(code); const th = useThread(code); const s = peer?.share
+  const peer = usePeer(code); const th = useThread(code); const s = peer?.share; const hd = useHdAvatar(s)
   const [burst, setBurst] = useState(0); const [busy, setBusy] = useState<string | null>(null)
   const tr = trainingOf(s); const now = useNow(tr ? 1000 : 60_000)
   const first = (peer?.name || 'them').split(' ')[0]; const accent = peer?.couple ? 'var(--move)' : 'var(--violet)'
+  const canChat = !!(peer?.couple || peer?.family || peer?.group)
   const act = async (k: 'kiss' | 'nudge') => {
     if (!peer || busy) return; setBusy(k)
     try { if (k === 'kiss') { await sendKiss(peer.code); setBurst((b) => b + 1); feedback('kiss'); toast(`Kiss sent to ${first} 💋`) } else { await sendNudge(peer.code); feedback('nudge'); toast(`${first} got a nudge to snap 📸`) } }
@@ -29,12 +31,12 @@ export function PersonSheet({ code, onClose }: { code: string | null; onClose: (
   }
   const chat = () => { if (!peer) return; onClose(); go(`dm?c=${encodeURIComponent(peer.code)}`) }
   return (
-    <Sheet open={!!code && !!peer} onClose={onClose} tall title={<span className="text-[15px] font-semibold text-muted-foreground">{peer?.couple ? 'Your partner' : 'Family'}</span>}>
+    <Sheet open={!!code && !!peer} onClose={onClose} tall title={<span className="text-[15px] font-semibold text-muted-foreground">{peer?.couple ? 'Your partner' : peer?.family ? 'Family' : 'Group'}</span>}>
       {peer && <div className="relative pb-3" data-person-sheet={peer.name}>
         {/* who + now */}
         <div className="flex items-center gap-4">
           <div className="relative">
-            <PeerAvatar s={s} size={84} ring={accent} flat />
+            <button type="button" aria-label={`Photo of ${peer.name}`} onClick={(e) => { if (!hd && !s?.avatar) return; openViewer([{ full: hd || s?.avatar, thumb: s?.avatar, name: peer.name, at: s?.at }], 0, e.currentTarget.getBoundingClientRect()) }}><PeerAvatar s={s} size={84} ring={accent} flat /></button>
             <AnimatePresence>{burst > 0 && [...Array(8)].map((_, i) => <motion.span key={`${burst}-${i}`} className="pointer-events-none absolute left-8 top-6 text-[20px]" initial={{ opacity: 1, y: 0, x: 0, scale: 0.6 }} animate={{ opacity: 0, y: -100 - (i % 3) * 25, x: (i - 4) * 16, scale: 1.3 }} exit={{ opacity: 0 }} transition={{ duration: 1.3 }}>💗</motion.span>)}</AnimatePresence>
           </div>
           <div className="min-w-0 flex-1">
@@ -48,7 +50,7 @@ export function PersonSheet({ code, onClose }: { code: string | null; onClose: (
         </div>
 
         {/* actions */}
-        <div className={cn('mt-5 grid gap-2', peer.couple ? 'grid-cols-3' : 'grid-cols-2')}>
+        {canChat && <div className={cn('mt-5 grid gap-2', peer.couple ? 'grid-cols-3' : 'grid-cols-2')}>
           <motion.button whileTap={{ scale: 0.95 }} data-person-chat onClick={chat} className="relative flex h-[72px] flex-col items-center justify-center gap-1 rounded-[20px] font-bold text-white" style={{ background: accent }}>
             <MessageCircle size={22} />Chat{th.unread > 0 && <span className="num absolute right-2 top-2 rounded-full bg-white px-1.5 text-[11px] font-extrabold" style={{ color: accent }}>{th.unread}</span>}
           </motion.button>
@@ -58,7 +60,7 @@ export function PersonSheet({ code, onClose }: { code: string | null; onClose: (
           <motion.button whileTap={{ scale: 0.95 }} data-person-nudge disabled={busy === 'nudge'} onClick={() => act('nudge')} className="flex h-[72px] flex-col items-center justify-center gap-1 rounded-[20px] bg-secondary font-bold">
             <Camera size={22} />Nudge to snap
           </motion.button>
-        </div>
+        </div>}
 
         <Streaks s={s} />
         <MonthDots s={s} name={first} />

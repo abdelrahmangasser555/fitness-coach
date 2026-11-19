@@ -27,7 +27,7 @@ export default function Food() {
   useEffect(() => { if (q && /^\d{4}-\d{2}-\d{2}$/.test(q) && q <= t) setDate(q) }, [q])
   const [open, setOpen] = useState<FoodEntry | null>(null)
   const day = useDay(date)
-  const meals = (day?.meals ?? []).slice().sort((a, b) => a.time.localeCompare(b.time))
+  const meals = (day?.meals ?? []).slice().sort((a, b) => (a.time || '').localeCompare(b.time || ''))
   const m = sumMacros(meals)
   const base = baseTargets(p)
   const adapt = adaptiveTarget(p, date, getDay, getPlan)

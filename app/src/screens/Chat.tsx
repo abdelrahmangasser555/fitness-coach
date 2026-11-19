@@ -30,6 +30,9 @@ export default function Chat() {
   const route = useRoute(); const code = route.q.get('c'); const peer = usePeer(code); const th = useThread(code)
   const [sp, setSp] = useState<Space>(); const [busy, setBusy] = useState<string | null>(null); const [media, setMedia] = useState(false)
   const [reply, setReply] = useState<Msg | null>(null); const [act, setAct] = useState<Msg | null>(null); const [timerOpen, setTimerOpen] = useState(false)
+  // the message under the action sheet was deleted or ran out: close the sheet
+  useEffect(() => { if (act && !th.msgs.some((x) => x.id === act.id && !x.deletedAt)) setAct(null) }, [th.msgs, act])
+  useEffect(() => { if (reply && !th.msgs.some((x) => x.id === reply.id && !x.deletedAt)) setReply(null) }, [th.msgs, reply])
   const [flash, setFlash] = useState<string | null>(null)
   const openAlbum = (url: string, m: Msg['media'], origin: DOMRect) => {
     const imgs = th.msgs.filter((x) => x.media?.kind === 'image' && x.media)
@@ -119,10 +122,13 @@ const snippet = (m: { kind: Msg['kind']; text?: string; media?: Msg['media'] | s
 /** Long-press menu: emoji bar on top, then Reply / Copy / Delete (own only). */
 function ActionSheet({ m, mine, myReaction, onClose, onReact, onReply, onCopy, onDelete }: { m: Msg | null; mine: boolean; myReaction?: string; onClose: () => void; onReact: (e: string | null) => void; onReply: () => void; onCopy: () => void; onDelete: () => void }) {
   const [confirm, setConfirm] = useState(false)
-  useEffect(() => { setConfirm(false) }, [m?.id])
+  // the long-press ends with a pointer-up + click right where the backdrop now is; ignore that first click
+  const opened = useRef(0)
+  useEffect(() => { setConfirm(false); opened.current = Date.now() }, [m?.id])
+  useEffect(() => { if (!m) return; const f = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }; window.addEventListener('keydown', f); return () => window.removeEventListener('keydown', f) }, [m, onClose])
   return (
     <AnimatePresence>{m && (
-      <motion.div className="absolute inset-0 z-30 flex flex-col justify-end bg-black/45 backdrop-blur-[2px]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} data-msg-actions={m.id}>
+      <motion.div className="absolute inset-0 z-30 flex flex-col justify-end bg-black/45 backdrop-blur-[2px]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, pointerEvents: 'none' }} onClick={() => { if (Date.now() - opened.current > 450) onClose() }} data-msg-actions={m.id}>
         <motion.div initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 40, opacity: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 34 }} className="mx-3 mb-[max(14px,env(safe-area-inset-bottom))]" onClick={(e) => e.stopPropagation()}>
           {!m.deletedAt && m.kind !== 'event' && <div className="mx-auto mb-2 flex w-fit items-center gap-0.5 rounded-full bg-popover px-2 py-1.5 shadow-2xl ring-1 ring-border" data-emoji-bar>
             {QUICK_EMOJI.map((e, i) => (
@@ -154,14 +160,15 @@ function Gesture({ children, onReply, onAction, enabled }: { children: React.Rea
   const cancel = () => { if (press.current) clearTimeout(press.current.t); press.current = null }
   if (!enabled) return <>{children}</>
   return (
-    <div className="relative">
+    <div className="relative"
+      // capture phase: the drag layer underneath stops these from bubbling
+      onPointerDownCapture={(e) => { fired.current = false; cancel(); const t = setTimeout(() => { fired.current = true; press.current = null; onAction() }, 450); press.current = { t, x: e.clientX, y: e.clientY } }}
+      onPointerMoveCapture={(e) => { const p = press.current; if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 8) cancel() }}
+      onPointerUpCapture={cancel} onPointerCancelCapture={cancel} onContextMenu={(e) => { e.preventDefault(); cancel(); onAction() }}
+      onClickCapture={(e) => { if (fired.current) { e.stopPropagation(); e.preventDefault(); fired.current = false } }}>
       <motion.span style={{ opacity: hint, x: hintX }} className="pointer-events-none absolute left-0 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-secondary text-foreground"><ReplyIcon size={16} /></motion.span>
       <motion.div style={{ x, touchAction: 'pan-y' }} drag="x" dragDirectionLock dragConstraints={{ left: 0, right: 0 }} dragElastic={{ left: 0, right: 0.55 }} dragSnapToOrigin
         onDragStart={cancel} onDragEnd={(_, info) => { if (info.offset.x > 56) onReply() }}
-        onPointerDown={(e) => { fired.current = false; const t = setTimeout(() => { fired.current = true; press.current = null; onAction() }, 450); press.current = { t, x: e.clientX, y: e.clientY } }}
-        onPointerMove={(e) => { const p = press.current; if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 8) cancel() }}
-        onPointerUp={cancel} onPointerCancel={cancel} onContextMenu={(e) => { e.preventDefault(); cancel(); onAction() }}
-        onClickCapture={(e) => { if (fired.current) { e.stopPropagation(); e.preventDefault(); fired.current = false } }}
         className="select-none [-webkit-touch-callout:none]" data-gesture>
         {children}
       </motion.div>

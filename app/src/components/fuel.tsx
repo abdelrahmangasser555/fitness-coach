@@ -82,7 +82,7 @@ export function RingsDrawer({ open, onClose }: { open: boolean; onClose: () => v
         </div>
         <div className="mt-4 grid grid-cols-2 gap-2">
           <Button variant="move" data-rings-add-food onClick={() => { onClose(); openSheet({ kind: 'food' }) }}><Plus size={16} /> Add food log</Button>
-          <Button variant="secondary" data-rings-open-food onClick={() => { onClose(); go('food') }}><UtensilsCrossed size={16} /> Open Food page</Button>
+          <Button variant="secondary" data-rings-open-food onClick={() => { onClose(); go('food') }}><UtensilsCrossed size={16} /> <span className="whitespace-nowrap">Food page</span></Button>
         </div>
       </div>
     </Drawer>
@@ -110,10 +110,10 @@ export function WeekFuel({ anchor, selected, onSelect }: { anchor: string; selec
           const pct = Math.min(1.25, d.eaten / Math.max(1, d.target)); const sel = d.date === selected; const fut = d.date > t; const isT = d.date === t
           return (
             <button key={d.date} type="button" disabled={fut || !onSelect} onClick={() => onSelect?.(d.date)} data-fuel-day={d.date} data-selected={sel || undefined} className={cn('flex flex-col items-center gap-1 rounded-xl pb-1 pt-0.5 transition', sel && 'bg-foreground/[0.06]', fut && 'opacity-45')}>
-              <div className={cn('relative h-16 w-full overflow-hidden rounded-lg bg-secondary', sel && 'ring-2 ring-[var(--move)]')}>
-                <motion.div initial={{ height: 0 }} animate={{ height: `${(pct / 1.25) * 100}%` }} className="absolute bottom-0 w-full rounded-lg" style={{ background: d.eaten > d.target * 1.05 ? 'var(--gold)' : 'var(--move)' }} />
-                <div className="absolute w-full border-t border-dashed border-foreground/40" style={{ bottom: `${(1 / 1.25) * 100}%` }} />
-                {d.logged && <span className="absolute inset-x-0 top-1 text-center text-[9px] font-bold text-foreground/80 num">{Math.round(d.eaten / 100) / 10}k</span>}
+              <span className={cn('num h-3 text-[9.5px] font-bold leading-3', d.logged ? 'text-foreground/80' : 'text-transparent')}>{d.logged ? `${Math.round(d.eaten / 100) / 10}k` : '·'}</span>
+              <div className={cn('relative h-[68px] w-[68%] overflow-hidden rounded-[9px] bg-secondary ring-1 ring-inset ring-foreground/[0.06]', sel && 'ring-2 ring-[var(--move)]')}>
+                <motion.div initial={{ height: 0 }} animate={{ height: `${(pct / 1.25) * 100}%` }} transition={{ type: 'spring', stiffness: 160, damping: 22 }} className="absolute inset-x-0 bottom-0 rounded-t-[3px]" style={{ background: d.eaten > d.target * 1.05 ? 'linear-gradient(180deg, var(--gold), color-mix(in oklab, var(--gold) 70%, black))' : 'linear-gradient(180deg, var(--move), color-mix(in oklab, var(--move) 70%, black))' }} />
+                <div className="absolute inset-x-0 border-t border-dashed border-foreground/35" style={{ bottom: `${(1 / 1.25) * 100}%` }} />
               </div>
               <span className={cn('text-[10.5px] font-semibold', isT || sel ? 'text-foreground' : 'text-muted-foreground')}>{fmtDate(d.date, { weekday: 'narrow' })}<span className="num ml-0.5 font-medium opacity-70">{fmtDate(d.date, { day: 'numeric' })}</span></span>
               <span className="num text-[9.5px] text-muted-foreground">{d.target}</span>

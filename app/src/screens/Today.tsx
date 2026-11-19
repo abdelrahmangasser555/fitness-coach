@@ -66,12 +66,15 @@ export default function Today() {
         <CoupleBoard me={meShare} partner={partner} myAvatar={p.avatar} />
         <HeadToHead me={meShare} partner={partner} />
       </>) : (<>
-      {ctxs.length === 0 && <div className="flex items-center gap-3 pt-1" data-alone-header>
-          <div className="flex shrink-0 items-center gap-1.5"><MeAvatar id={p.avatar} sex={p.sex} size={52} ring="var(--gold)" /><MiniRings size={40} /></div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2"><span className="truncate text-[12.5px] font-medium uppercase tracking-wide text-muted-foreground">{fmtDate(date, { weekday: 'short', day: 'numeric', month: 'short' })}</span><CoachTimer /><LevelChip /></div>
-            <h1 className="truncate text-[27px] font-bold leading-tight tracking-tight">{greet}{p.name ? `, ${p.name.split(' ')[0]}` : ''}</h1>
+      {ctxs.length === 0 && <div className="pt-1" data-alone-header>
+          <div className="flex items-center gap-3">
+            <div className="flex shrink-0 items-center gap-1.5"><MeAvatar id={p.avatar} sex={p.sex} size={52} ring="var(--gold)" /><MiniRings size={40} /></div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[12px] font-medium uppercase tracking-wide text-muted-foreground">{fmtDate(date, { weekday: 'short', day: 'numeric', month: 'short' })}</div>
+              <h1 className="line-clamp-2 text-[22px] font-bold leading-[1.15] tracking-tight" data-greeting>{greet}{p.name ? `, ${p.name.split(' ')[0]}` : ''}</h1>
+            </div>
           </div>
+          <div className="mt-2.5 flex"><CoachTimer /></div>
         </div>}
         {ctxs.length === 0 && <AloneToday tKcal={tKcal} tProt={tProt} trainT={tw.workout.minutes || 20} />}
         {ctxs.length > 0 && <div className="mt-2 flex items-center justify-between"><span className="text-[12.5px] font-medium uppercase tracking-wide text-muted-foreground">{greet}{p.name ? `, ${p.name.split(' ')[0]}` : ''}</span><CoachTimer /><LevelChip /></div>}

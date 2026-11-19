@@ -2,11 +2,11 @@
 //   npx firebase emulators:exec --only firestore,storage --project demo-fitness-coach "node scripts/rules.test.mjs"
 import fs from 'node:fs'
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing'
-import { doc, setDoc, getDoc, getDocs, updateDoc, collection, addDoc } from 'firebase/firestore'
+import { doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, collection, addDoc } from 'firebase/firestore'
 
 const testEnv = await initializeTestEnvironment({
   projectId: 'demo-fitness-coach',
-  firestore: { rules: fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8'), host: '127.0.0.1', port: 8080 },
+  firestore: { rules: fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8'), host: '127.0.0.1', port: Number(process.env.RULES_PORT || 8080) },
 })
 await testEnv.clearFirestore()
 
@@ -125,6 +125,64 @@ await check('legacy and server collections are closed', async () => {
   await assertFails(getDoc(doc(alice().firestore(), 'legacy/ABCD')))
   await assertFails(getDoc(doc(alice().firestore(), 'deletions/alice')))
 })
+
+// ---------- round 8: chat delete (sender only), reactions (one per person), location off by default ----------
+await check('only the sender can turn a message into a "Deleted" placeholder', async () => {
+  const a = alice().firestore(), b = bob().firestore()
+  const base = { id: 'm8', from: 'FC-A', name: 'Alice', kind: 'media', at: '2026-11-19T10:00:00.000Z', uid: 'alice' }
+  await assertSucceeds(setDoc(doc(a, 'threads/DM_A_B/messages/m8'), { ...base, text: 'look', media: { kind: 'image', chunks: ['shared/threads/DM_A_B/media/x.jpg'] } }))
+  const ph = { id: 'm8', from: 'FC-A', name: 'Alice', kind: 'media', at: base.at, uid: 'alice', deletedAt: '2026-11-19T10:05:00.000Z' }
+  await assertFails(setDoc(doc(b, 'threads/DM_A_B/messages/m8'), { ...ph, uid: 'bob' }))
+  await assertFails(setDoc(doc(b, 'threads/DM_A_B/messages/m8'), ph))
+  // the sender can't sneak new text in under a delete, or move the message in time
+  await assertFails(setDoc(doc(a, 'threads/DM_A_B/messages/m8'), { ...ph, text: 'edited' }))
+  await assertFails(setDoc(doc(a, 'threads/DM_A_B/messages/m8'), { ...ph, at: '2030-01-01T00:00:00.000Z' }))
+  await assertFails(setDoc(doc(a, 'threads/DM_A_B/messages/m8'), { ...base, text: 'edited, not deleted' }))
+  await assertSucceeds(setDoc(doc(a, 'threads/DM_A_B/messages/m8'), ph))
+  const got = (await getDoc(doc(b, 'threads/DM_A_B/messages/m8'))).data()
+  if (got.text || got.media || got.deletedAt !== ph.deletedAt) throw new Error('placeholder still has content')
+})
+await check('only the sender can remove a message outright (disappearing)', async () => {
+  const a = alice().firestore(), b = bob().firestore()
+  await assertSucceeds(setDoc(doc(a, 'threads/DM_A_B/messages/m9'), { id: 'm9', from: 'FC-A', name: 'Alice', kind: 'text', text: 'bye', at: '2026-11-19T10:00:00.000Z', exp: '2026-11-19T11:00:00.000Z', uid: 'alice' }))
+  await assertFails(deleteDoc(doc(b, 'threads/DM_A_B/messages/m9')))
+  await assertSucceeds(deleteDoc(doc(a, 'threads/DM_A_B/messages/m9')))
+})
+await check('reactions: members react with their own doc, never for someone else', async () => {
+  const a = alice().firestore(), b = bob().firestore(), c = testEnv.authenticatedContext('cara').firestore()
+  await assertSucceeds(setDoc(doc(b, 'threads/DM_A_B/reactions/m1__FCB'), { msg: 'm1', code: 'FCB', emoji: '❤️', uid: 'bob', at: 't' }))
+  await assertSucceeds(getDoc(doc(a, 'threads/DM_A_B/reactions/m1__FCB')))
+  await assertFails(setDoc(doc(a, 'threads/DM_A_B/reactions/m1__FCB'), { msg: 'm1', code: 'FCB', emoji: '👎', uid: 'alice', at: 't' }))
+  await assertFails(deleteDoc(doc(a, 'threads/DM_A_B/reactions/m1__FCB')))
+  await assertFails(setDoc(doc(a, 'threads/DM_A_B/reactions/m1__FCX'), { msg: 'm1', code: 'FCA', emoji: '😂', uid: 'alice', at: 't' }))
+  await assertFails(setDoc(doc(a, 'threads/DM_A_B/reactions/m1__FCA'), { msg: 'm1', code: 'FCA', emoji: 'x'.repeat(40), uid: 'alice', at: 't' }))
+  await assertFails(setDoc(doc(c, 'threads/DM_A_B/reactions/m1__FCC'), { msg: 'm1', code: 'FCC', emoji: '😂', uid: 'cara', at: 't' }))
+  await assertFails(getDocs(collection(c, 'threads/DM_A_B/reactions')))
+  await assertSucceeds(setDoc(doc(b, 'threads/DM_A_B/reactions/m1__FCB'), { msg: 'm1', code: 'FCB', emoji: '🔥', uid: 'bob', at: 't2' }))
+  await assertSucceeds(deleteDoc(doc(b, 'threads/DM_A_B/reactions/m1__FCB')))
+})
+await check('disappearing setting lives on the thread doc, members only', async () => {
+  await assertSucceeds(updateDoc(doc(bob().firestore(), 'threads/DM_A_B'), { disappear: { sec: 3600, by: 'FC-B', at: 't' } }))
+  await assertFails(updateDoc(doc(testEnv.authenticatedContext('cara').firestore(), 'threads/DM_A_B'), { disappear: null }))
+})
+await check('location status is off by default, even for a partner', async () => {
+  const db = testEnv.authenticatedContext('lena').firestore(), mo = testEnv.authenticatedContext('moe').firestore()
+  await assertSucceeds(setDoc(doc(db, 'users/lena'), { uid: 'lena', code: 'FC-LLLLL-LLLLL', profile: { name: 'Lena', onboarded: true } }))
+  await assertSucceeds(setDoc(doc(mo, 'users/moe'), { uid: 'moe', code: 'FC-MMMMM-MMMMM', profile: { name: 'Moe', onboarded: true } }))
+  await assertSucceeds(setDoc(doc(db, 'couples/FCLLLLLLLLLL_FCMMMMMMMMMM'), { memberUids: ['lena', 'moe'], codes: ['FCLLLLLLLLLL', 'FCMMMMMMMMMM'] }))
+  const share = { uid: 'lena', code: 'FC-LLLLL-LLLLL', name: 'Lena', location: { now: 'home' } }
+  await assertFails(setDoc(doc(db, 'couples/FCLLLLLLLLLL_FCMMMMMMMMMM/shares/FCLLLLLLLLLL'), share))
+  // switched on in Settings but the couple toggle still defaults off
+  await assertSucceeds(updateDoc(doc(db, 'users/lena'), { 'profile.locationOn': true }))
+  await assertFails(setDoc(doc(db, 'couples/FCLLLLLLLLLL_FCMMMMMMMMMM/shares/FCLLLLLLLLLL'), share))
+  await assertSucceeds(updateDoc(doc(db, 'users/lena'), { 'profile.privacy': { couple: { location: true } } }))
+  await assertSucceeds(setDoc(doc(db, 'couples/FCLLLLLLLLLL_FCMMMMMMMMMM/shares/FCLLLLLLLLLL'), share))
+  // a toggle on with the feature switched off is still refused
+  await assertSucceeds(updateDoc(doc(db, 'users/lena'), { 'profile.locationOn': false }))
+  await assertFails(setDoc(doc(db, 'couples/FCLLLLLLLLLL_FCMMMMMMMMMM/shares/FCLLLLLLLLLL'), share))
+  await assertSucceeds(setDoc(doc(db, 'couples/FCLLLLLLLLLL_FCMMMMMMMMMM/shares/FCLLLLLLLLLL'), { uid: 'lena', code: 'FC-LLLLL-LLLLL', name: 'Lena' }))
+})
+
 await testEnv.cleanup()
 if (failed) { console.error(failed, 'failed'); process.exit(1) }
 console.log('rules ok')

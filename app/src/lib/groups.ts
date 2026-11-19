@@ -62,13 +62,13 @@ export function useGroup(code: string | null | undefined): GroupView | undefined
 
 // ---------------- sync (runs inside together.tick) ----------------
 hooks.pre.push(async () => { for (const g of prof()?.groups ?? []) await space('group', g.code) })
-hooks.post.push(async () => {
+hooks.post.push(async (force = false) => {
   const p = prof(); const me = await getMyCode(); if (!p?.groups?.length || !me) return
   for (const g of p.groups) {
     const sp = await space('group', g.code)
     if (roleOf(sp, me)?.kicked) { await dropRef(g.code); continue }
     const mine = await buildShare('group', sp)
-    if (mine) await publish(sp, `share:${me}`, mine)
+    if (mine) await publish(sp, `share:${me}`, mine, 120_000, force)
     const meta = val<GroupMeta>(sp, 'meta'); if (meta && meta.name !== g.name) await patchRef(g.code, { name: meta.name })
   }
 })

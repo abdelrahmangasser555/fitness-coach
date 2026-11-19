@@ -149,7 +149,8 @@ class Store {
       while (this.outbox.length) {
         const o = this.outbox[0]
         await this.write(o.k, o.v)
-        this.outbox.shift()
+        // a put() of the same key while this write was in flight replaced the entry; keep the newer one queued
+        if (this.outbox[0] === o) this.outbox.shift()
         const cur = this.rep.entries[o.k]
         if (cur?.pending && !this.outbox.some((x) => x.k === o.k)) cur.pending = false
         this.status.error = null

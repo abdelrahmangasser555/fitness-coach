@@ -227,10 +227,11 @@ export async function tick(force = false) {
     void pcard
   }
   if (fam && p.family) { const mine = await buildShare('family', fam); if (mine) await publish(fam, `share:${code}`, mine, 120_000, force) }
-  for (const f of hooks.post) await f().catch(() => {})
+  // force reaches the hooks too, so a privacy or points change republishes group shares right away
+  for (const f of hooks.post) await f(force).catch(() => {})
 }
 /** Extension points used by peers.ts (open DM spaces before a scan, check for new kisses/messages after). */
-export const hooks: { pre: (() => Promise<void>)[]; post: (() => Promise<void>)[] } = { pre: [], post: [] }
+export const hooks: { pre: (() => Promise<void>)[]; post: ((force?: boolean) => Promise<void>)[] } = { pre: [], post: [] }
 let timer: number | undefined
 export function startTogether() {
   ;(globalThis as unknown as { __fcTick: unknown }).__fcTick = tick

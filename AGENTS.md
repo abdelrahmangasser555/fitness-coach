@@ -548,3 +548,24 @@ New files: `app/src/lib/{peers,coachchat,media,today-workout}.ts`, `app/src/comp
 * **Fixes:** a second `store.put` of the same key while the first was in flight was dropped (two quick privacy toggles lost one); forced ticks now republish group shares immediately.
 * **Tests:** `scripts/game.test.mjs` (XP scaling, points ledger), `scripts/rules.test.mjs` (points permissions, per-space picture privacy), `scripts/verify_round7.mjs` (Playwright against the local emulator stack: `vite --mode emulator`, `scripts/dev-api.mjs`, auth+firestore emulators). Screens `screenshots/r7-*.png`.
 
+
+## Round 8 status (19 Nov 2026) — cleanup, Today rings drawer, chat controls
+
+* **Points system for everyone:** `components/points-link.tsx` (`PointsLink`) opens the points drawer from the ranking drawer and the member drawer. People who can't edit get it read-only. `savePoints` moved there; `space-tools.tsx` re-exports it.
+* **Location status is opt-in:** `profile.locationOn` (default off, also for existing users; `locationOn(p)` in `lib/model.ts`, `locOn()` in `lib/live.ts`). Settings → "Location status". When it's off there's no LocationCard, location badges, morning prompt or privacy row, and shares carry no `location`. The rules reject `location` unless `locationOn == true`.
+* **Today:** a mini 3-ring (`components/fuel.tsx` → `MiniRings`) sits next to the avatar (`ContextWheel` `beside` prop). It opens `RingsDrawer`, which has the big rings, notes, this week's fuel budget, and two buttons: Add food log and Food page. The rings card, week budget and Talk to coach are gone from the end of Today. The quick tiles sit right under Start training / Snap: Log food, Records (→ `#/calendar`), Progress (level ring), Streaks. Alone users (no partner, family or group) get `AloneToday`: XP, today's targets and weekly quests.
+* **Wheel road fix:** `components/wheel.tsx` pads the SVG (`PAD = 26`) so the thick arc isn't clipped at the top. The bar behind it stays transparent.
+* **Food:** `WeekFuelPager` uses the fill-container bars. Swipe or use the arrows to move between weeks, from the start date up to this week, each with its own week fuel target. Tapping a day selects it (`#/food?d=YYYY-MM-DD` works too).
+* **Progress:** "With your people" is removed (Progress is only about you). The header has Snap and Scan. Weekly quests are icon rings with a count (`components/me-game.tsx` → `Quests`); tap one for its description (`Quest.desc` in `lib/game.ts`).
+* **Chat (`screens/Chat.tsx`, `lib/peers.ts`):**
+  * **Mute** is personal: `profile.mutedThreads` (thread doc ids). `/api/notify` skips muted recipients; in-app notifications and toasts skip them too.
+  * **Disappearing messages** are shared on the thread doc: `disappear {sec, by, name, at}`, with options Off / 1h / 12h / 1d / 1w and a system `kind:'event'` line. New messages get `exp`. Expired messages are hidden on the client right away, the sender's device sweeps them, and the 15-minute cron (`purgeExpired` in `api/_lib/chat.ts`) deletes them and their S3 media. There's no placeholder. Memories are separate docs and are never touched.
+  * **Delete** for your own message, photo or voice note uses `POST /api/chat {op:'delete', threadId, msgId}`. It deletes the S3 media and overwrites the doc with a `deletedAt` placeholder. The other person sees "Deleted (HH:MM)".
+  * **Reactions** are long-press → emoji bar, stored in `threads/{id}/reactions/{msgId}__{code}` (one per person).
+  * **Reply:** swipe a bubble right, or use Reply in the long-press sheet. It stores `reply {id, from, name, kind, text?, media?}`, and tapping the quote jumps to the original.
+  * Overlay backdrops use `pointerEvents: 'none'` on exit, so a closing menu can't swallow the next long-press.
+* **Kiss icon:** `BRAND.kiss` in `config/branding.ts` + `assets/brand/kiss.svg`, drawn with `KissIcon` (`components/currency.tsx`). It's used in the chat menu and bubble, the kiss overlay, the member drawer and notifications.
+* **Tests:**
+  * `scripts/rules.test.mjs` (message placeholder or delete by the sender only, reactions owner-only, location off by default); run it with `RULES_PORT=<port>`.
+  * `scripts/verify_round8.mjs` (15 Playwright checks at 390×844 against the emulator stack). Note: background Playwright pages don't run animation frames, so call `page.bringToFront()` before driving a page.
+  * Screens are in `screenshots/r8-*.png`.

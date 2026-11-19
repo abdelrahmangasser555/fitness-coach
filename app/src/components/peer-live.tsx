@@ -14,7 +14,7 @@ export function PeerLive() {
   useEffect(() => onIncoming((m, p) => {
     const h = parseHash(); const onChat = h.path === 'dm' && h.q.get('c') === p.code; const first = p.name.split(' ')[0]
     if (m.kind === 'kiss') { setKiss(first); feedback('kiss'); setTimeout(() => setKiss(null), 3400) }
-    else if (m.kind === 'nudge') { feedback('nudge'); if (!onChat) toast(`${first} nudged you: time for your snap 📸`) }
+    else if (m.kind === 'nudge') { feedback('nudge'); if (!onChat) toast(`${first} nudged you 👋 Your move!`) }
     else if (feedback('receive'), !onChat) toast(`${first}: ${m.text ?? (m.media ? (m.media.kind === 'voice' ? '🎤 Voice note' : m.media.kind === 'video' ? '🎬 Video' : '📷 Photo') : '')}`)
   }), [])
   return (

@@ -42,7 +42,7 @@ export default function Chat() {
     { icon: <BookHeart size={22} />, label: 'Memories', sub: 'Your shared days, photos and moments', onClick: () => go(`memories?s=${encodeURIComponent('dm:' + code)}`) },
     { icon: <UserRound size={22} />, label: `${first}’s profile`, sub: 'Streaks, training and what they share', onClick: () => openSheet({ kind: 'person', code }) },
     ...(peer?.couple ? [{ icon: <Heart size={22} />, label: 'Send a kiss', tone: '#ff3b77', onClick: () => run('Sending…', () => sendKiss(code)) }] : []),
-    { icon: <Camera size={22} />, label: 'Nudge to snap', onClick: () => run('Sending…', async () => { await sendNudge(code); toast(`${first} got a nudge 📸`) }) },
+    { icon: <Camera size={22} />, label: 'Nudge', onClick: () => run('Sending…', async () => { await sendNudge(code); toast(`${first} got a nudge 👋`) }) },
   ] : []
   return (
     <ChatShell onBack={back} onPillClick={() => code && openSheet({ kind: 'person', code })} avatar={<PeerAvatar s={s} size={36} showTimer={false} />} title={peer?.name ?? 'Chat'} subtitle={subtitle} menu={menu}
@@ -69,7 +69,7 @@ function Row({ m, mine, tail, sp, onOpen, status, drive }: { m: Msg; mine: boole
     </div>)
   if (m.kind === 'nudge') return (
     <div className="my-3 flex justify-center" data-nudge-msg>
-      <div className="flex items-center gap-2 rounded-full bg-secondary/80 py-1.5 pl-2 pr-3 text-[12.5px]"><Fx name="photo" size={22} />{mine ? 'You nudged them to snap' : <>{m.name} nudged you to snap<button onClick={() => openSheet({ kind: 'photo' })} className="ml-1 rounded-full bg-[var(--move)] px-2 py-0.5 text-[11.5px] font-bold text-white">Snap now</button></>}<span className="text-muted-foreground"> · {timeOf(m.at)}</span></div>
+      <div className="flex items-center gap-2 rounded-full bg-secondary/80 py-1.5 pl-2 pr-3 text-[12.5px]"><span className="text-[18px] leading-none">👋</span>{mine ? 'You nudged them' : <>{m.name} nudged you · your move<button onClick={() => go('train')} className="ml-1 rounded-full bg-[var(--move)] px-2 py-0.5 text-[11.5px] font-bold text-white">Let’s go</button></>}<span className="text-muted-foreground"> · {timeOf(m.at)}</span></div>
     </div>)
   return (
     <Bubble mine={mine} at={m.at} tail={tail} status={status} wide={!!m.media && m.media.kind !== 'voice'}>

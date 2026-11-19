@@ -32,7 +32,7 @@ export function notifications(peers: Peer[]): NItem[] {
     const th = threadView(peer.code); const first = peer.name.split(' ')[0]
     for (const m of th.msgs) if (m.from !== th.me && m.at > since) {
       const kind: NKind = m.kind === 'text' ? 'message' : m.kind
-      out.push({ id: 'd:' + m.id, kind, at: m.at, who: m.name || first, peer: peer.code, title: kind === 'kiss' ? 'sent you a kiss' : kind === 'nudge' ? 'nudged you to snap' : kind === 'media' ? (m.media?.kind === 'voice' ? 'sent a voice note' : m.media?.kind === 'video' ? 'sent a video' : 'sent a photo') : 'sent a message', text: kind === 'message' || kind === 'media' ? m.text : undefined, url: kind === 'nudge' ? 'progress?photo=1' : `dm?c=${encodeURIComponent(peer.code)}` })
+      out.push({ id: 'd:' + m.id, kind, at: m.at, who: m.name || first, peer: peer.code, title: kind === 'kiss' ? 'sent you a kiss' : kind === 'nudge' ? 'nudged you 👋' : kind === 'media' ? (m.media?.kind === 'voice' ? 'sent a voice note' : m.media?.kind === 'video' ? 'sent a video' : 'sent a photo') : 'sent a message', text: kind === 'message' || kind === 'media' ? m.text : undefined, url: kind === 'nudge' ? 'progress?photo=1' : `dm?c=${encodeURIComponent(peer.code)}` })
       srcRead['d:' + m.id] = th.myRead
     }
     for (const mem of memoriesOf('dm:' + peer.code)) if (mem.by !== th.me && mem.at > since) out.push({ id: 'm:' + mem.id, kind: 'memory', at: mem.at, who: mem.byName || first, peer: peer.code, title: 'added a memory', text: mem.title, url: `memories?s=dm:${encodeURIComponent(peer.code)}` })

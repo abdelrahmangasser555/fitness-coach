@@ -9,6 +9,8 @@ import { useSyncExternalStore } from 'react'
 import { store } from './store'
 import { K, type Profile } from './model'
 import { canonCode, findCode, newGroupCode, prettyGroupCode, validShareCode, validSyncId } from './crypto'
+import { normalizePoints, sharePoints, type PointsConfig } from './points'
+import { today } from './model'
 import { buildShare, getMyCode, hooks, leaveHooks, publish, putSpace, rescanSpace, scan, space, spaceSync, subscribe, tick, val, myCodeSync, type Share, type Space } from './together'
 
 export type Tier = 'C' | 'B' | 'A' | 'S'
@@ -19,15 +21,15 @@ export type GroupIcon = (typeof GROUP_ICONS)[number]
 export interface GroupMeta { name: string; desc?: string; tier: Tier; icon: GroupIcon; by: string; createdAt: string }
 export interface Role { admin?: boolean; plays?: boolean; kicked?: boolean; by?: string; at: string }
 export interface Member { code: string; share?: Share; name: string; admin: boolean; plays: boolean; creator: boolean }
-export interface GroupView { code: string; name: string; desc: string; tier: Tier; icon: GroupIcon; image?: string; by: string; members: Member[]; ranked: Member[]; me?: Member; isAdmin: boolean; loaded: boolean; size?: number }
+export interface GroupView { code: string; name: string; desc: string; tier: Tier; icon: GroupIcon; image?: string; by: string; members: Member[]; ranked: Member[]; me?: Member; isAdmin: boolean; loaded: boolean; size?: number; points: PointsConfig; spaceId: string }
 
 const prof = () => store.get<Profile>(K.profile)
 export const groupInviteLink = (code: string) => `${location.origin}${location.pathname}#/g/${prettyGroupCode(code)}`
 const roleOf = (sp: Space | undefined, code: string) => val<Role>(sp, `role:${canonCode(code)}`)
-const score = (m: Member) => m.share?.streaks?.week.score ?? -1
-/** Leaderboard order: weekly points, then gym streak, then name. Members who keep streaks private sink to the bottom. */
-export function rank<T extends { share?: Share; name: string }>(list: T[]): T[] {
-  return [...list].sort((a, b) => (b.share?.streaks?.week.score ?? -1) - (a.share?.streaks?.week.score ?? -1) || (b.share?.streaks?.gym.days ?? -1) - (a.share?.streaks?.gym.days ?? -1) || a.name.localeCompare(b.name))
+/** Leaderboard order: this week's Points, then gym streak, then name. */
+export function rank<T extends { share?: Share; name: string }>(list: T[], period: 'week' | 'month' = 'week'): T[] {
+  const t = today(); const pts = (x: T) => sharePoints(x.share, period, t) ?? -1
+  return [...list].sort((a, b) => pts(b) - pts(a) || (b.share?.streaks?.gym.days ?? -1) - (a.share?.streaks?.gym.days ?? -1) || a.name.localeCompare(b.name))
 }
 
 export function viewOf(code: string, sp: Space | undefined, me: string | null): GroupView {
@@ -44,7 +46,7 @@ export function viewOf(code: string, sp: Space | undefined, me: string | null): 
   const mine = me ? members.find((m) => m.code === me) : undefined
   const myRole = me ? roleOf(sp, me) : undefined
   const isAdmin = !!me && !!meta && (canonCode(meta.by) === canonCode(me) || !!myRole?.admin)
-  return { code, name: meta?.name ?? ref?.name ?? 'Group', desc: meta?.desc ?? '', tier: meta?.tier ?? 'C', icon: meta?.icon ?? 'squad', image: val<string | null>(sp, 'image') ?? undefined, by: meta?.by ?? '', members, ranked: rank(members.filter((m) => m.plays)), me: mine, isAdmin, loaded: !!meta, size: meta?.size }
+  return { code, name: meta?.name ?? ref?.name ?? 'Group', desc: meta?.desc ?? '', tier: meta?.tier ?? 'C', icon: meta?.icon ?? 'squad', image: val<string | null>(sp, 'image') ?? undefined, by: meta?.by ?? '', members, ranked: rank(members.filter((m) => m.plays)), me: mine, isAdmin, loaded: !!meta, size: meta?.size, points: normalizePoints(val(sp, 'points')), spaceId: canonCode(code) }
 }
 
 // ---------------- hook ----------------
@@ -97,11 +99,11 @@ export function notGroupHint(input: string): string {
   if (validSyncId(input)) return 'That’s a private Sync ID. Never share it. Ask for the group link or its GRP-… code.'
   return 'Paste the group invite link or its code (GRP-XXXX-XXXX-XXXX).'
 }
-export async function createGroup(o: { name: string; desc?: string; tier: Tier; icon: GroupIcon; image?: string | null; role: 'admin' | 'competitor' }): Promise<string> {
+export async function createGroup(o: { name: string; desc?: string; tier: Tier; icon: GroupIcon; image?: string | null; role: 'admin' | 'competitor'; points?: PointsConfig }): Promise<string> {
   const p = prof(); const me = await getMyCode(); if (!p || !me) throw new Error('Your profile is still loading')
   const code = newGroupCode(); const sp = await space('group', code); const now = new Date().toISOString()
   const name = o.name.trim() || `${(p.name || 'My').split(' ')[0]}’s group`
-  await putSpace(sp, 'meta', { name, desc: (o.desc ?? '').trim().slice(0, 280), tier: o.tier, icon: o.icon, by: me, createdAt: now } satisfies GroupMeta)
+  await putSpace(sp, 'meta', { name, desc: (o.desc ?? '').trim().slice(0, 280), tier: o.tier, icon: o.icon, by: me, createdAt: now, points: { ...normalizePoints(o.points), at: now, by: me } } satisfies GroupMeta & { points: PointsConfig })
   if (o.image) await putSpace(sp, 'image', o.image)
   await putSpace(sp, `role:${canonCode(me)}`, { admin: true, plays: o.role === 'competitor', by: me, at: now } satisfies Role)
   const cur = prof() ?? p
@@ -145,6 +147,12 @@ export async function updateGroup(code: string, patch: Partial<Pick<GroupMeta, '
   if (JSON.stringify(next) !== JSON.stringify(meta)) await putSpace(sp, 'meta', next)
   if (image !== undefined) await putSpace(sp, 'image', image)
   if (next.name !== meta.name) await patchRef(code, { name: next.name })
+}
+/** Only group admins change the points system (the rules refuse anyone else). */
+export async function setGroupPoints(code: string, cfg: PointsConfig) {
+  const { sp, me } = await adminSpace(code)
+  await putSpace(sp, 'points', { ...normalizePoints(cfg), at: new Date().toISOString(), by: me })
+  void tick(true).catch(() => {})
 }
 export async function setRole(code: string, member: string, patch: Partial<Pick<Role, 'admin' | 'plays'>>) {
   const { sp, me, v } = await adminSpace(code); const m = v.members.find((x) => x.code === member)

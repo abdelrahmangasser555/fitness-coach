@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="xpBody" x1="14" y1="4" x2="50" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#C9A2FF"/>
+      <stop offset=".45" stop-color="#8B5CFF"/>
+      <stop offset="1" stop-color="#4B1FD6"/>
+    </linearGradient>
+    <linearGradient id="xpRim" x1="32" y1="2" x2="32" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#E9DBFF"/>
+      <stop offset="1" stop-color="#3A12B8"/>
+    </linearGradient>
+    <linearGradient id="xpBolt" x1="26" y1="14" x2="38" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#9FF3FF"/>
+    </linearGradient>
+    <radialGradient id="xpShine" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(22 16) rotate(50) scale(22 14)">
+      <stop offset="0" stop-color="#fff" stop-opacity=".75"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path d="M32 2.5 57.5 17.25v29.5L32 61.5 6.5 46.75v-29.5Z" fill="url(#xpRim)"/>
+  <path d="M32 6.8 53.8 19.4v25.2L32 57.2 10.2 44.6V19.4Z" fill="url(#xpBody)"/>
+  <path d="M32 6.8 53.8 19.4 32 32 10.2 19.4Z" fill="#fff" fill-opacity=".14"/>
+  <path d="M32 32v25.2L10.2 44.6V19.4Z" fill="#2A0C8F" fill-opacity=".18"/>
+  <path d="M32 6.8 53.8 19.4v25.2L32 57.2 10.2 44.6V19.4Z" fill="url(#xpShine)"/>
+  <path d="M35.6 12.5 21.5 35.2h9.1l-3.4 16.3 15.3-24h-9.4l2.5-15Z" fill="#2A0C8F" fill-opacity=".35" transform="translate(1.2 1.6)"/>
+  <path d="M35.6 12.5 21.5 35.2h9.1l-3.4 16.3 15.3-24h-9.4l2.5-15Z" fill="url(#xpBolt)" stroke="#fff" stroke-width="1" stroke-linejoin="round"/>
+</svg>

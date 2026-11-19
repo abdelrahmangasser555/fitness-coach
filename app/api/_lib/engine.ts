@@ -5,6 +5,7 @@ import { loadBag, putKey, val, type Bag } from './state.ts'
 import * as L from '../../src/lib/logic.ts'
 import * as T from '../../src/lib/training.ts'
 import * as P from '../../src/lib/pantry.ts'
+import { sharePoints } from '../../src/lib/points.ts'
 
 type Flags = Record<string, string | boolean | undefined>
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date())
@@ -63,8 +64,10 @@ function unverifiedOf(S: Bag, days = 21) {
 
 const threadId = (a: string, b: string) => { const [x, y] = [canon(a), canon(b)].sort(); return `DM_${x}_${y}` }
 const coupleId = (a: string, b: string) => [canon(a), canon(b)].sort().join('_')
-const slim = (x: any) => x && !x.deleted && { name: x.name, sex: x.sex, coachName: x.coachName, at: x.at, date: x.date, shares: x.shares, streaks: x.streaks, gym: x.gym, food: x.food, weight: x.weight, location: x.location, avatar: x.avatar ? 'image' : undefined, snaps: x.snaps ? { last: x.snaps.last, count: x.snaps.count, thumb: x.snaps.thumb ? 'image' : undefined } : undefined }
+const slim = (x: any) => x && !x.deleted && { name: x.name, sex: x.sex, coachName: x.coachName, at: x.at, date: x.date, shares: x.shares, streaks: x.streaks, gym: x.gym, food: x.food, weight: x.weight, location: x.location, points: x.points ? { week: x.points.week, month: x.points.month, ws: x.points.ws, ms: x.points.ms } : undefined, avatar: x.avatar ? 'image' : undefined, snaps: x.snaps ? { last: x.snaps.last, count: x.snaps.count, thumb: x.snaps.thumb ? 'image' : undefined } : undefined }
 
+/** This week's Points from a share (falls back to the pre-Points weekly score). */
+const pts = (s: any) => sharePoints(s, 'week', new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()))
 async function sharesOf(col: string, id: string) {
   const qs = await db.collection(`${col}/${id}/shares`).get()
   return qs.docs.map((d) => d.data())
@@ -96,13 +99,13 @@ async function togetherOf(S: Bag) {
     const role = (c: string) => roles?.docs.find((d) => d.id === canon(c))?.data() || {}
     const list = await sharesOf('groups', id).catch(() => [])
     const members = list.filter((s) => !s.deleted && !role(s.code).kicked).map((s) => ({ me: canon(s.code) === canon(code), admin: canon(meta.by || '') === canon(s.code) || !!role(s.code).admin, competing: role(s.code).plays !== false, ...slim(s) }))
-    const ranked = members.filter((m) => m.competing).sort((a, b) => (b.streaks?.week?.score ?? -1) - (a.streaks?.week?.score ?? -1) || (b.streaks?.gym?.days ?? -1) - (a.streaks?.gym?.days ?? -1))
+    const ranked = members.filter((m) => m.competing).sort((a, b) => (pts(b) ?? -1) - (pts(a) ?? -1) || (b.streaks?.gym?.days ?? -1) - (a.streaks?.gym?.days ?? -1))
     const mine = role(code)
-    groups.push({ name: meta.name ?? g.name ?? 'Group', desc: meta.desc || null, tier: meta.tier || 'C', creator: canon(meta.by || '') === canon(code), admin: canon(meta.by || '') === canon(code) || !!mine.admin, competing: mine.plays !== false, removed: !!mine.kicked, myRank: ranked.findIndex((m) => m.me) + 1 || null, size: members.length, leaderboard: ranked.map((m, i) => ({ rank: i + 1, name: m.me ? 'You' : m.name, weekScore: m.streaks?.week?.score ?? null, gymDays: m.streaks?.gym?.days ?? null, trainingNow: !!m.gym?.active })), members: members.filter((m) => !m.me) })
+    groups.push({ name: meta.name ?? g.name ?? 'Group', desc: meta.desc || null, tier: meta.tier || 'C', creator: canon(meta.by || '') === canon(code), admin: canon(meta.by || '') === canon(code) || !!mine.admin, competing: mine.plays !== false, removed: !!mine.kicked, myRank: ranked.findIndex((m) => m.me) + 1 || null, size: members.length, leaderboard: ranked.map((m, i) => ({ rank: i + 1, name: m.me ? 'You' : m.name, weekScore: pts(m), points: pts(m), gymDays: m.streaks?.gym?.days ?? null, trainingNow: !!m.gym?.active })), members: members.filter((m) => !m.me) })
   }
   return { sex: p.sex ?? null, canLink: !!p.sex, requests, couple, family, groups }
 }
-const togetherBrief = (t: any) => ({ canLink: t.canLink, requests: t.requests.length, couple: t.couple && { status: t.couple.status, name: t.couple.name, gymDays: t.couple.partner?.streaks?.gym.days, trainingNow: t.couple.partner?.gym?.active, kcal: t.couple.partner?.food?.kcal, kcalTarget: t.couple.partner?.food?.target, location: t.couple.partner?.location?.now, updated: t.couple.partner?.at }, family: t.family && { name: t.family.name, members: t.family.members.map((m: any) => ({ name: m.name, gymDays: m.streaks?.gym.days, weekScore: m.streaks?.week?.score, kcal: m.food?.kcal, trainingNow: m.gym?.active })) }, groups: (t.groups || []).map((g: any) => ({ name: g.name, tier: g.tier, admin: g.admin, competing: g.competing, myRank: g.myRank, size: g.size, top: g.leaderboard.slice(0, 3) })) })
+const togetherBrief = (t: any) => ({ canLink: t.canLink, requests: t.requests.length, couple: t.couple && { status: t.couple.status, name: t.couple.name, gymDays: t.couple.partner?.streaks?.gym.days, trainingNow: t.couple.partner?.gym?.active, kcal: t.couple.partner?.food?.kcal, kcalTarget: t.couple.partner?.food?.target, location: t.couple.partner?.location?.now, updated: t.couple.partner?.at }, family: t.family && { name: t.family.name, members: t.family.members.map((m: any) => ({ name: m.name, gymDays: m.streaks?.gym.days, weekScore: pts(m), points: pts(m), kcal: m.food?.kcal, trainingNow: m.gym?.active })) }, groups: (t.groups || []).map((g: any) => ({ name: g.name, tier: g.tier, admin: g.admin, competing: g.competing, myRank: g.myRank, size: g.size, top: g.leaderboard.slice(0, 3) })) })
 
 async function chatMediaOf(S: Bag) {
   const p = (val(S, 'profile') as any) || {}
@@ -292,8 +295,7 @@ export async function dispatch(cmd: string, bag: Bag | null, args: string[], fla
       const date = String(flag(flags, 'date', today()))
       const { gameFromEntries } = await import('../../src/lib/game.ts')
       const { ranksForAccount } = await import('./ranks.ts')
-      const base = gameFromEntries(S.state, date)
-      const ranks = await ranksForAccount(S.root.profile, S.code, base.week.score)
+      const ranks = await ranksForAccount(S.root.profile, S.code)
       return gameFromEntries(S.state, date, { ranks })
     }
     case 'summary': {

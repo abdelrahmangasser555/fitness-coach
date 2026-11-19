@@ -6,9 +6,10 @@ import { useSyncExternalStore } from 'react'
 import { store } from './store'
 import { canonCode, prettyShareCode, validShareCode, validSyncId, shareCode, newFamilyCode, validFamilyCode, prettyFamilyCode, findCode } from './crypto'
 import { K, today, sumMacros, PRIVACY_DEFAULT, type BodyDay, type DayLog, type DayPlan, type LocDay, type Privacy, type Profile } from './model'
-import { autoTargets, calString, coupleAllowed, currentLoc, mealV, weekScore } from './logic'
+import { addDays, autoTargets, calString, coupleAllowed, currentLoc, mealV, weekScore } from './logic'
 import { streaksNow } from './live'
 import { loadImage } from './hooks'
+import { normalizePoints, pointsSummary, type PointsConfig, type PointsInput, type PointsSummary } from './points'
 import { bindSpaceEmit, putSpace, putSpaceBytes, rescanSpace, scan, space, spaceBlobUrl, spaceSync as spaceSyncRaw, type Space } from './spaces'
 
 export { putSpace, putSpaceBytes, rescanSpace, scan, space, spaceBlobUrl, type Space }
@@ -26,8 +27,15 @@ export interface Share {
   snaps?: { last?: string; thumb?: string; hd?: HdRef; count: number }
   weight?: { now?: number; start?: number; change?: number }
   location?: { now?: string; since?: string }
+  /** Points with this space's config. Always shared: it's what the space competes on. */
+  points?: PointsSummary
+  /** Food photos from the last week, keyed by meal id. Only when "Food photos" is on for this space. */
+  foodPics?: Record<string, SharedPic>
+  /** One body snap per day from the last week, keyed by date. Only when "Daily snaps" is on for this space. */
+  snapPics?: Record<string, SharedPic>
 }
-export interface Req { from: string; name: string; sex?: 'male' | 'female'; type: 'couple'; at: string }
+export interface SharedPic { d: string; t?: string; k?: number; v?: string; img: HdRef }
+export interface Req { from: string; name: string; sex?: 'male' | 'female'; type: 'couple'; at: string; points?: PointsConfig }
 
 let version = 0
 const listeners = new Set<() => void>()
@@ -90,18 +98,44 @@ async function hdAvatar(p: Profile, code: string): Promise<HdRef | undefined> {
     const ref: HdRef = { chunks, w: c.width, h: c.height, src: p.avatar }; localStorage.setItem(lk, JSON.stringify(ref)); return ref
   } catch { return undefined }
 }
-export function privacyOf(p: Profile | undefined, mode: 'couple' | 'family' | 'group'): Privacy { return { ...PRIVACY_DEFAULT[mode], ...(p?.privacy?.[mode] || {}) } }
+export type Mode = 'couple' | 'family' | 'group'
+/** What I share: the app default for the kind of space, my own default for it, then my override for this one space. */
+export function privacyOf(p: Profile | undefined, mode: Mode, spaceId?: string): Privacy { return { ...PRIVACY_DEFAULT[mode], ...(p?.privacy?.[mode] || {}), ...(spaceId ? p?.privacy?.spaces?.[spaceId] || {} : {}) } }
+export function spaceOverride(p: Profile | undefined, spaceId: string): Partial<Privacy> { return p?.privacy?.spaces?.[spaceId] || {} }
+/** My verified data in the shape the points engine reads. */
+export function localPointsInput(p: Profile): PointsInput {
+  const t = today()
+  const base = p.targets?.kcal ?? autoTargets(p).kcal
+  return {
+    today: t, start: p.startDate && p.startDate <= t ? p.startDate : t,
+    day: (d) => store.get<DayLog>(K.day(d)), body: (d) => store.get<BodyDay>(K.body(d)),
+    kcalTarget: (d) => store.get<DayPlan>(K.plan(d))?.targets?.kcal ?? base,
+    sessions: store.keysWithPrefix('session:').map((k) => store.get<{ date?: string; place?: string; endedAt?: string; verified?: boolean; rejected?: boolean }>(k)!).filter(Boolean),
+  }
+}
+const ptsCache = new Map<string, { v: number; s: PointsSummary }>()
+/** My points under a space's config (local, always fresh). */
+export function myPoints(p: Profile | undefined, cfg: PointsConfig | undefined): PointsSummary | null {
+  if (!p) return null
+  const c = normalizePoints(cfg); const key = JSON.stringify(c.values) + c.streak3Outside + today()
+  const hit = ptsCache.get(key); if (hit && hit.v === store.getVersion()) return hit.s
+  const s = pointsSummary(localPointsInput(p), c); ptsCache.set(key, { v: store.getVersion(), s }); return s
+}
+export const spacePoints = (sp: Space | undefined) => normalizePoints(val(sp, 'points'))
 /** Everything I'd share under a privacy setting, without images (sync, also used for "my" side of the couple view). */
-export function shareCore(p: Profile, code: string, pr: Privacy): Share {
+export function shareCore(p: Profile, code: string, pr: Privacy, cfg?: PointsConfig): Share {
   const t = today()
   const base = p.targets?.kcal ?? autoTargets(p).kcal
   const kcalT = (d: string) => store.get<DayPlan>(K.plan(d))?.targets?.kcal ?? base
   const day = store.get<DayLog>(K.day(t))
   const out: Share = { v: 1, code, name: p.name || 'Me', sex: p.sex, coachName: p.coachName, at: new Date().toISOString(), date: t, shares: pr }
   const st = streaksNow(p)
+  const pts = myPoints(p, cfg)
+  if (pts) out.points = pts
   if (pr.streaks) {
+    // `week.score` mirrors this space's Points so older readers (and the coach API) rank the same way
     const ws = weekScore({ today: t, start: t, day: (d) => store.get<DayLog>(K.day(d)), body: (d) => store.get<BodyDay>(K.body(d)), kcalTarget: kcalT })
-    out.streaks = { gym: { days: st.gym.days, alive: st.gym.alive, atRisk: st.gym.atRisk, best: st.gym.best, doneToday: st.gym.doneToday }, snap: { days: st.snap.days, best: st.snap.best, doneToday: st.snap.doneToday }, food: { weeks: st.food.weeks, best: st.food.best, atRisk: st.food.atRisk }, week: ws }
+    out.streaks = { gym: { days: st.gym.days, alive: st.gym.alive, atRisk: st.gym.atRisk, best: st.gym.best, doneToday: st.gym.doneToday }, snap: { days: st.snap.days, best: st.snap.best, doneToday: st.snap.doneToday }, food: { weeks: st.food.weeks, best: st.food.best, atRisk: st.food.atRisk }, week: { ...ws, score: pts?.week ?? 0 } }
   }
   if (pr.gym) { const cal = calString(st.gym.cal, t); const act = store.get<{ id: string; startedAt: string } | null>(K.active); const ses = act ? store.get<{ title?: string; place?: string }>(K.session(act.id)) : undefined
     out.gym = { cal, week: [...cal.slice(-7)].filter((c) => c === 'v').length, active: !!act || !!(day?.gym ?? []).find((g) => !g.endedAt && Date.now() - new Date(g.at).getTime() < 4 * 3600_000), ...(act ? { since: act.startedAt, title: ses?.title, place: ses?.place } : {}) } }
@@ -115,10 +149,11 @@ export function shareCore(p: Profile, code: string, pr: Privacy): Share {
   if (pr.location) { const e = currentLoc(store.get<LocDay>(K.loc(t))); out.location = { now: e?.state, since: e?.at } }
   return out
 }
-export const ALL_ON: Privacy = { streaks: true, gym: true, food: true, location: true, snaps: true, weight: true }
-export async function buildShare(mode: 'couple' | 'family' | 'group', into?: Space): Promise<Share | null> {
+export const ALL_ON: Privacy = { streaks: true, gym: true, food: true, foodPhotos: true, location: true, snaps: true, weight: true }
+export async function buildShare(mode: Mode, into?: Space): Promise<Share | null> {
   const p = prof(); const code = await getMyCode(); if (!p || !code) return null
-  const out = shareCore(p, code, privacyOf(p, mode))
+  const pr = privacyOf(p, mode, into?.docId)
+  const out = shareCore(p, code, pr, into ? spacePoints(into) : undefined)
   out.avatar = await tinyImage(p.avatar, 96, 0.8); out.avatarHd = await hdAvatar(p, code)
   if (out.snaps) {
     const withPh = store.keysWithPrefix('body:').map((k) => store.get<BodyDay>(k)!).filter((b) => b?.photos?.length)
@@ -126,16 +161,32 @@ export async function buildShare(mode: 'couple' | 'family' | 'group', into?: Spa
     out.snaps.thumb = await tinyImage(id, 120, 0.6)
     if (into && id) out.snaps.hd = await snapHd(id, into)
   }
+  if (into) {
+    const week = Array.from({ length: 7 }, (_, k) => addDays(today(), -k))
+    if (pr.foodPhotos) {
+      const pics: Record<string, SharedPic> = {}
+      for (const d of week) for (const m of store.get<DayLog>(K.day(d))?.meals ?? []) {
+        if (!m.photo || m.photoRemoved || Object.keys(pics).length >= 14) continue
+        const img = await snapHd(m.photo, into, 640); if (img) pics[m.id] = { d, t: m.title.slice(0, 40), k: m.kcal, v: mealV(m), img }
+      }
+      out.foodPics = pics
+    }
+    if (pr.snaps) {
+      const pics: Record<string, SharedPic> = {}
+      for (const d of week) { const b = store.get<BodyDay>(K.body(d)); const id = b?.photos?.[0]; if (!id) continue; const img = await snapHd(id, into); if (img) pics[d] = { d, v: b.verified ? 'verified' : b.rejected ? 'rejected' : 'pending', img } }
+      out.snapPics = pics
+    }
+  }
   return out
 }
-/** 720 px snap in the same space as the share, so a partner opens the real photo rather than the 120 px thumb. */
-async function snapHd(id: string, sp: Space): Promise<HdRef | undefined> {
-  const lk = `fc.snaphd.${sp.id}.${id}`
+/** A resized copy of one of my photos in the same space as the share (720 px snaps, 640 px food), uploaded once. */
+async function snapHd(id: string, sp: Space, px = 720): Promise<HdRef | undefined> {
+  const lk = `fc.snaphd.${sp.id}.${id}${px === 720 ? '' : `.${px}`}`
   try { const c = JSON.parse(localStorage.getItem(lk) || 'null') as HdRef | null; if (c?.src === id) return c } catch { /* ignore */ }
   try {
     const url = await loadImage(id, 'full'); if (!url) return undefined
     const img = new Image(); img.src = url; await img.decode()
-    const s = Math.min(1, 720 / Math.max(img.width, img.height)); const c = document.createElement('canvas')
+    const s = Math.min(1, px / Math.max(img.width, img.height)); const c = document.createElement('canvas')
     c.width = Math.round(img.width * s); c.height = Math.round(img.height * s)
     const ctx = c.getContext('2d')!; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, 0, 0, c.width, c.height)
     const blob: Blob = await new Promise((r) => c.toBlob((b) => r(b!), 'image/jpeg', 0.86))
@@ -169,6 +220,8 @@ export async function tick(force = false) {
   // couple: becomes active once the partner's share shows up (they accepted or linked back)
   if (couple && p.couple) {
     const theirs = val<Share | null>(couple, `share:${p.couple.code}`)
+    // the couple doc is created on the first share; carry the points either partner picked when linking
+    if (!val(couple, 'points') && p.couple.points && val(couple, 'exists')) await putSpace(couple, 'points', normalizePoints(p.couple.points)).catch(() => {})
     if (p.couple.status === 'pending' && theirs) await store.put(K.profile, { ...p, couple: { ...p.couple, status: 'active', name: theirs.name, sex: theirs.sex } })
     const mine = await buildShare('couple', couple); if (mine) await publish(couple, `share:${code}`, mine, 120_000, force)
     void pcard
@@ -189,7 +242,7 @@ export function startTogether() {
 
 // ---------------- actions ----------------
 async function readCard(code: string) { const sp = await space('card', code); await scan(); return val<Card>(sp, 'card') }
-export async function linkPartner(input: string): Promise<{ ok: boolean; msg: string }> {
+export async function linkPartner(input: string, points?: PointsConfig): Promise<{ ok: boolean; msg: string }> {
   const p = prof(); const mine = await getMyCode(); if (!p || !mine) return { ok: false, msg: 'Open your profile first.' }
   const code = await partnerCodeFrom(input)
   if (!code && findCode(input, 'FAM')) return { ok: false, msg: 'That’s a family invite, not a partner code. Use Join family (Home → +).' }
@@ -203,8 +256,9 @@ export async function linkPartner(input: string): Promise<{ ok: boolean; msg: st
   const myInbox = await space('inbox', mine); await scan()
   // if they already asked us, linking back = accepting
   const theirReq = val<Req | null>(myInbox, `req:${code}`)
-  await putSpace(inbox, `req:${mine}`, { from: mine, name: p.name || 'Your partner', sex: p.sex, type: 'couple', at: new Date().toISOString() } satisfies Req)
-  await store.put(K.profile, { ...p, couple: { code, name: card.name, sex: card.sex, status: theirReq ? 'active' : 'pending', since: new Date().toISOString() } })
+  const pts = points ?? theirReq?.points
+  await putSpace(inbox, `req:${mine}`, { from: mine, name: p.name || 'Your partner', sex: p.sex, type: 'couple', at: new Date().toISOString(), ...(pts ? { points: normalizePoints(pts) } : {}) } satisfies Req)
+  await store.put(K.profile, { ...p, couple: { code, name: card.name, sex: card.sex, status: theirReq ? 'active' : 'pending', since: new Date().toISOString(), ...(pts ? { points: normalizePoints(pts) } : {}) } })
   if (theirReq) await putSpace(myInbox, `req:${code}`, null)
   await tick(true)
   return { ok: true, msg: theirReq ? `You’re linked with ${card.name} 💞` : `Request sent to ${card.name}. It turns on when they accept.` }
@@ -212,7 +266,7 @@ export async function linkPartner(input: string): Promise<{ ok: boolean; msg: st
 export async function acceptRequest(r: Req) {
   const p = prof(); const mine = await getMyCode(); if (!p || !mine) return { ok: false, msg: '' }
   const g = coupleAllowed(p.sex, r.sex); if (!g.ok) return { ok: false, msg: g.reason! }
-  await store.put(K.profile, { ...p, couple: { code: r.from, name: r.name, sex: r.sex, status: 'active', since: new Date().toISOString(), incoming: true } })
+  await store.put(K.profile, { ...p, couple: { code: r.from, name: r.name, sex: r.sex, status: 'active', since: new Date().toISOString(), incoming: true, ...(r.points ? { points: normalizePoints(r.points) } : {}) } })
   await putSpace(await space('inbox', mine), `req:${r.from}`, null)
   await tick(true)
   return { ok: true, msg: `You’re linked with ${r.name} 💞` }
@@ -225,10 +279,10 @@ export async function unlinkPartner() {
   try { await putSpace(await space('inbox', p.couple.code), `req:${mine}`, null) } catch { /* ignore */ }
   const { couple: _c, ...rest } = p; await store.put(K.profile, rest)
 }
-export async function createFamily(name: string, image?: string | null) {
+export async function createFamily(name: string, image?: string | null, points?: PointsConfig) {
   const p = prof(); if (!p) return
   const code = newFamilyCode(); const sp = await space('circle', code)
-  await putSpace(sp, 'meta', { name: name.trim() || `${p.name || 'My'} family`, createdAt: new Date().toISOString() })
+  await putSpace(sp, 'meta', { name: name.trim() || `${p.name || 'My'} family`, createdAt: new Date().toISOString(), points: normalizePoints(points) })
   if (image) await putSpace(sp, 'image', image)
   await store.put(K.profile, { ...p, family: { code, name: name.trim() || `${p.name || 'My'} family`, joined: new Date().toISOString(), owner: true } })
   await tick(true)
@@ -269,6 +323,23 @@ export async function leaveFamily() {
   await putSpace(await space('circle', p.family.code), `share:${mine}`, null)
   const { family: _f, ...rest } = p; await store.put(K.profile, rest)
 }
+/** Override one toggle for one space (null = follow my default again). `clear` drops every override for it. */
+export async function setSpacePrivacy(spaceId: string, key: keyof Privacy | null, on: boolean | null) {
+  const p = prof(); if (!p) return
+  const spaces = { ...(p.privacy?.spaces || {}) }
+  if (key == null) delete spaces[spaceId]
+  else { const cur = { ...(spaces[spaceId] || {}) }; if (on == null) delete cur[key]; else cur[key] = on; if (Object.keys(cur).length) spaces[spaceId] = cur; else delete spaces[spaceId] }
+  await store.put(K.profile, { ...p, privacy: { ...(p.privacy || {}), spaces } })
+  void tick(true)
+}
+/** Who may change a space's points: either partner, any family member, group admins (rules enforce it too). */
+export async function setSpacePoints(sp: Space, cfg: PointsConfig) {
+  const code = await getMyCode()
+  await putSpace(sp, 'points', { ...normalizePoints(cfg), at: new Date().toISOString(), by: code || undefined })
+  void tick(true)
+}
+export async function coupleSpace() { const p = prof(); const mine = await getMyCode(); if (!p?.couple || !mine) return null; return space('circle', coupleSecret(mine, p.couple.code)) }
+export function coupleSpaceSync() { const p = prof(); const mine = myCodeSync(); return p?.couple && mine ? spaceSync('circle', coupleSecret(mine, p.couple.code)) : undefined }
 export async function setPrivacy(mode: 'couple' | 'family' | 'group', key: keyof Privacy, on: boolean) {
   const p = prof(); if (!p) return
   await store.put(K.profile, { ...p, privacy: { ...(p.privacy || {}), [mode]: { ...privacyOf(p, mode), [key]: on } } })

@@ -14,8 +14,7 @@ export default async function handler(req: any, res: any) {
     const user = await authAdmin.verifyIdToken(bearer(req))
     const bag = await loadBag(user.uid)
     const date = today()
-    const base = gameFromEntries(bag.state, date)
-    const ranks = await ranksForAccount(bag.root.profile, bag.code, base.week.score)
+    const ranks = await ranksForAccount(bag.root.profile, bag.code)
     res.json(gameFromEntries(bag.state, date, { ranks }))
   } catch (e) {
     res.status(401).json({ error: (e as Error).message || 'unauthorized' })

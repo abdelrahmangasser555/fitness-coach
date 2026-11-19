@@ -40,8 +40,8 @@ export function ChatShell({ onBack, avatar, title, subtitle, menu, menuExtra, ch
       {children}
       <div className="shrink-0 px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-1.5" data-composer-wrap>{composer}</div>
       <AnimatePresence>{open && (<>
-        <motion.div className="absolute inset-0 z-20 bg-black/50" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setOpen(false)} />
-        <motion.aside data-chat-panel className="absolute bottom-0 right-0 top-0 z-30 flex w-[84%] max-w-sm flex-col bg-popover pt-[max(14px,env(safe-area-inset-top))] shadow-2xl" initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', stiffness: 380, damping: 38 }}>
+        <motion.div className="absolute inset-0 z-20 bg-black/50" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, pointerEvents: 'none' }} onClick={() => setOpen(false)} />
+        <motion.aside data-chat-panel className="absolute bottom-0 right-0 top-0 z-30 flex w-[84%] max-w-sm flex-col bg-popover pt-[max(14px,env(safe-area-inset-top))] shadow-2xl" initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%', pointerEvents: 'none' }} transition={{ type: 'spring', stiffness: 380, damping: 38 }}>
           <div className="flex items-center gap-3 px-4 pb-3"><span className="shrink-0">{avatar}</span><div className="min-w-0 flex-1"><div className="truncate text-[17px] font-bold">{title}</div>{subtitle && <div className="truncate text-[12px] text-muted-foreground">{subtitle}</div>}</div><button aria-label="Close menu" onClick={() => setOpen(false)} className="grid h-9 w-9 place-items-center rounded-full bg-secondary"><X size={16} /></button></div>
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-6">
             {menu.map((m) => <button key={m.label} data-menu-item={m.label} onClick={() => { setOpen(false); m.onClick() }} className="flex w-full items-center gap-3 rounded-2xl px-2 py-2.5 text-left hover:bg-secondary"><span className="grid h-11 w-11 shrink-0 place-items-center">{m.icon}</span><span className="min-w-0"><span className="block text-[15px] font-semibold" style={{ color: m.tone }}>{m.label}</span>{m.sub && <span className="block text-[12px] text-muted-foreground">{m.sub}</span>}</span></button>)}
@@ -127,12 +127,14 @@ export function Lightbox({ url, onClose }: { url: string | null; onClose: () => 
 }
 
 /** Composer: + (photo / video / camera), auto-growing text, mic (tap to record, or hold and release to send) or send. */
-export function Composer({ onSend, onFile, onVoice, placeholder = 'Message', allowVideo = true, allowVoice = true, busy }: { onSend: (t: string) => Promise<void> | void; onFile?: (f: File, kind: 'image' | 'video') => void; onVoice?: (v: { bytes: Uint8Array; mime: string; dur: number }) => void; placeholder?: string; allowVideo?: boolean; allowVoice?: boolean; busy?: string | null }) {
+export function Composer({ onSend, onFile, onVoice, placeholder = 'Message', allowVideo = true, allowVoice = true, busy, above, focusKey }: { onSend: (t: string) => Promise<void> | void; onFile?: (f: File, kind: 'image' | 'video') => void; onVoice?: (v: { bytes: Uint8Array; mime: string; dur: number }) => void; placeholder?: string; allowVideo?: boolean; allowVoice?: boolean; busy?: string | null; above?: ReactNode; focusKey?: string }) {
   const [text, setText] = useState(''); const [plus, setPlus] = useState(false); const ta = useRef<HTMLTextAreaElement>(null)
   const img = useRef<HTMLInputElement>(null); const vid = useRef<HTMLInputElement>(null); const cam = useRef<HTMLInputElement>(null)
   const rec = useRef<VoiceRecorder | null>(null); const [recording, setRecording] = useState<number | null>(null); const [now, setNow] = useState(Date.now()); const down = useRef(0)
   useEffect(() => { if (recording == null) return; const t = setInterval(() => setNow(Date.now()), 250); return () => clearInterval(t) }, [recording])
   useEffect(() => { const el = ta.current; if (!el) return; el.style.height = 'auto'; el.style.height = Math.min(140, el.scrollHeight) + 'px' }, [text])
+  // focus the text box when a reply is picked (focusKey changes)
+  useEffect(() => { if (focusKey) ta.current?.focus() }, [focusKey])
   const send = async () => { const t = text.trim(); if (!t) return; setText(''); await onSend(t); ta.current?.focus() }
   const startRec = async () => { try { rec.current = new VoiceRecorder(); await rec.current.start(); setRecording(Date.now()); setNow(Date.now()) } catch { toast('Allow the microphone to record a voice note'); rec.current = null } }
   const stopRec = async (sendIt: boolean) => { const r = rec.current; rec.current = null; setRecording(null); if (!r) return; if (!sendIt) { r.cancel(); return } const v = await r.stop(); if (v) onVoice?.(v); else toast('Too short, hold a little longer') }
@@ -148,6 +150,7 @@ export function Composer({ onSend, onFile, onVoice, placeholder = 'Message', all
   return (
     <div className="relative">
       {busy && <div data-uploading className="mb-1.5 flex items-center gap-2 px-2 text-[12px] text-muted-foreground"><Loader2 size={13} className="animate-spin" />{busy}</div>}
+      {above}
       <AnimatePresence>{plus && (<motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} className="absolute bottom-full left-0 mb-2 flex gap-2 rounded-[22px] bg-popover p-2 shadow-xl ring-1 ring-border" data-plus-menu>
         {([[<ImageIcon size={20} />, 'Photo', () => img.current?.click()], ...(allowVideo ? [[<Video size={20} />, 'Video', () => vid.current?.click()]] : []), [<Camera size={20} />, 'Camera', () => cam.current?.click()]] as [ReactNode, string, () => void][]).map(([ic, l, f]) => (
           <button key={l} onClick={() => { setPlus(false); f() }} className="flex w-16 flex-col items-center gap-1 rounded-2xl py-2 text-[11.5px] font-semibold hover:bg-secondary"><span className="grid h-10 w-10 place-items-center rounded-full bg-secondary">{ic}</span>{l}</button>))}

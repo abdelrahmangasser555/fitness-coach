@@ -14,9 +14,8 @@ import { Char } from '@/components/char'
 import { ShareAvatar, Toggle, RequestBanner } from '@/components/together'
 import { go, toast, updateProfile, useProfile } from '@/lib/app'
 import { createFamily, leaveFamily, linkPartner, privacyOf, setPrivacy, tick, unlinkPartner, useTogether, warmCode } from '@/lib/together'
-import { PRIVACY_ROWS } from '@/components/sharing'
+import { privacyRows } from '@/components/sharing'
 
-const ROWS = PRIVACY_ROWS
 
 export default function Together() {
   const p = useProfile()!
@@ -77,7 +76,7 @@ export default function Together() {
       )}
       <SectionTitle sub="Your default for your partner. Change it for one space from its ⚙ Sharing">Partner privacy</SectionTitle>
       <Card className="divide-y divide-border py-1">
-        {ROWS.map(([k, fx, l, h]) => <Toggle key={k} on={privacyOf(p, 'couple')[k]} onChange={(v) => setPrivacy('couple', k, v)} label={l} fx={fx} hint={h} />)}
+        {privacyRows(p).map(([k, fx, l, h]) => <Toggle key={k} on={privacyOf(p, 'couple')[k]} onChange={(v) => setPrivacy('couple', k, v)} label={l} fx={fx} hint={h} />)}
       </Card>
 
       <SectionTitle sub="Several members, one avatar wheel on Today">Family mode</SectionTitle>
@@ -99,12 +98,12 @@ export default function Together() {
       )}
       <SectionTitle sub="Your default for family. Override it inside the family’s Sharing">Family privacy</SectionTitle>
       <Card className="divide-y divide-border py-1">
-        {ROWS.map(([k, fx, l, h]) => <Toggle key={k} on={privacyOf(p, 'family')[k]} onChange={(v) => setPrivacy('family', k, v)} label={l} fx={fx} hint={h} />)}
+        {privacyRows(p).map(([k, fx, l, h]) => <Toggle key={k} on={privacyOf(p, 'family')[k]} onChange={(v) => setPrivacy('family', k, v)} label={l} fx={fx} hint={h} />)}
       </Card>
 
       <SectionTitle sub="Default for every group. Each group’s Sharing can override it">Group privacy</SectionTitle>
       <Card className="divide-y divide-border py-1" data-group-privacy>
-        {ROWS.map(([k, fx, l, h]) => <Toggle key={k} on={privacyOf(p, 'group')[k]} onChange={(v) => setPrivacy('group', k, v)} label={l} fx={fx} hint={h} />)}
+        {privacyRows(p).map(([k, fx, l, h]) => <Toggle key={k} on={privacyOf(p, 'group')[k]} onChange={(v) => setPrivacy('group', k, v)} label={l} fx={fx} hint={h} />)}
       </Card>
 
       <SectionTitle sub="Shown on your coach’s notes and to your family">Name your AI coach</SectionTitle>

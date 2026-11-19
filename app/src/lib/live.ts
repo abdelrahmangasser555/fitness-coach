@@ -1,14 +1,14 @@
 // App-side glue for location timeline, routine patterns and streaks (pure logic lives in logic.ts).
 import { store } from './store'
 import { useStoreVersion } from './hooks'
-import { K, today, type BodyDay, type DayLog, type DayPlan, type Loc, type LocDay, type Profile } from './model'
+import { K, locationOn, today, type BodyDay, type DayLog, type DayPlan, type Loc, type LocDay, type Profile } from './model'
 import { allStreaks, autoTargets, computePatterns, currentLoc, observed, PATTERN_DAYS, MILESTONES } from './logic'
 
 export function getLoc(date: string) { return store.get<LocDay>(K.loc(date)) }
 
 /** First open of the day: the day starts at home. If yesterday ended away (e.g. out late), it still starts at home on a new day. */
 export async function ensureMorning(date = today()) {
-  if (!store.rep || getLoc(date)?.events?.length) return
+  if (!store.rep || !locOn() || getLoc(date)?.events?.length) return
   await store.put(K.loc(date), { date, events: [{ state: 'home', at: new Date().toISOString(), auto: true }] } satisfies LocDay)
 }
 export async function setLocation(state: Loc, date = today()) {
@@ -24,7 +24,9 @@ export async function setLocation(state: Loc, date = today()) {
   await store.update<DayLog>(K.day(date), (d) => ({ meals: [], workouts: [], ...(d || {}), location: state }))
 }
 export function useLocDay(date: string) { useStoreVersion(); return getLoc(date) }
-export function nowLoc(date: string) { return currentLoc(getLoc(date))?.state }
+/** Location status is a feature you switch on in Settings; while it is off nothing reads or shares it. */
+export const locOn = () => locationOn(store.get<Profile>(K.profile))
+export function nowLoc(date: string) { return locOn() ? currentLoc(getLoc(date))?.state : undefined }
 
 export function locDays() { return store.keysWithPrefix('loc:').map((k) => store.get<LocDay>(k)!).filter(Boolean) }
 export function learning() { const n = locDays().filter((d) => observed(d) && d.date !== today()).length; return { n: Math.min(n, PATTERN_DAYS), needed: PATTERN_DAYS, ready: n >= PATTERN_DAYS } }

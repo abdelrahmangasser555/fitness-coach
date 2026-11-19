@@ -168,6 +168,11 @@ function Settings({ onRerunSetup, onSignOut }: Props) {
         <Button size="sm" variant="ghost" className="mt-2" onClick={async () => { const ok = await localNotify('Test from Fitness Coach', 'Tap me to open your body check-in.', '#/progress?photo=1', 'icons/n-photo-checkin.png'); if (!ok) toast('Allow notifications first') }}>Send a test notification</Button>
       </Card>
 
+      <SectionTitle sub="Off unless you switch it on">Location status</SectionTitle>
+      <Card className="py-1.5" data-location-setting={p.locationOn ? 'on' : 'off'}>
+        <Toggle on={!!p.locationOn} onChange={(v) => updateProfile((x) => ({ ...x, locationOn: v }))} label="Home / office / out" fx="home" hint="Tap where you are on Today so workouts and reminders fit your day. You choose who sees it per space. Never GPS." />
+      </Card>
+
       <SectionTitle sub="Signed in on this device">Account</SectionTitle>
       <Card data-account-email={email}>
         <div className="text-[16px] font-semibold">{email || 'Signed in'}</div>

@@ -10,12 +10,13 @@ import { Segmented } from './ui'
 import { Fx, type FxName } from './fx'
 import { cn } from '@/lib/utils'
 import { go, useProfile } from '@/lib/app'
+import { PointsLink } from './points-link'
 import { privacyOf, setSpacePrivacy, spaceOverride, type Mode } from '@/lib/together'
 import { useBoards, type BoardKind, type BoardRow } from '@/lib/boards'
 import type { Privacy } from '@/lib/model'
 import type { Period } from '@/lib/points'
 
-export const PRIVACY_ROWS: [keyof Privacy, FxName, string, string][] = [
+export const ALL_PRIVACY_ROWS: [keyof Privacy, FxName, string, string][] = [
   ['streaks', 'flame', 'Streaks', 'Gym, snap and food streaks'],
   ['gym', 'workout', 'Training', 'Which days you trained, live sessions'],
   ['food', 'food', 'Food', 'Today’s calories and meal names'],
@@ -24,6 +25,10 @@ export const PRIVACY_ROWS: [keyof Privacy, FxName, string, string][] = [
   ['location', 'home', 'Live location status', 'Home / office / out, never GPS'],
   ['weight', 'progress', 'Weight', 'Current weight and change since start'],
 ]
+/** The rows to show: the location row only while the location status is switched on in Settings. */
+export const privacyRows = (p?: { locationOn?: boolean } | null) => ALL_PRIVACY_ROWS.filter(([k]) => k !== 'location' || !!p?.locationOn)
+/** @deprecated use privacyRows(profile) */
+export const PRIVACY_ROWS = ALL_PRIVACY_ROWS
 const modeOf = (k: BoardKind): Mode => (k === 'couple' ? 'couple' : k)
 
 /** What I share in one space. Each toggle can follow my default for this kind of space, or be set just here. */
@@ -37,7 +42,7 @@ export function SharingDrawer({ open, onClose, kind, spaceId, title }: { open: b
       <div className="pb-3" data-sharing-drawer={spaceId}>
         <p className="px-1 text-[12.5px] text-muted-foreground">Just for <b className="text-foreground">{title}</b>. Your points always show so everyone can compete; switch off a photo toggle and they see the points, not the picture.</p>
         <div className="mt-3 divide-y divide-border rounded-[22px] bg-secondary/50 px-3 py-1">
-          {PRIVACY_ROWS.map(([k, fx, l, h]) => (
+          {privacyRows(p).map(([k, fx, l, h]) => (
             <div key={k} className="relative" data-share-row={k} data-on={eff[k] ? '1' : '0'}>
               <Toggle on={eff[k]} onChange={(v) => setSpacePrivacy(spaceId, k, v === def[k] ? null : v)} label={l} fx={fx} hint={`${h}${k in ov ? ' · set here' : ' · your default'}`} />
             </div>))}
@@ -91,6 +96,7 @@ export function RankingDrawer({ open, onClose, boardId, onOpen }: { open: boolea
           })}
           {b.rows.length < 2 && <p className="py-6 text-center text-[13px] text-muted-foreground">Invite someone to start ranking.</p>}
         </div>
+        <PointsLink board={b} className="mt-4" />
         <p className="mt-4 text-center text-[11.5px] text-muted-foreground">{period === 'week' ? 'Saturday to today' : 'Since the 1st'} · points from verified food, training and snaps · tap someone to see how they earned them</p>
       </div>}
     </Drawer>

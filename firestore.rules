@@ -25,7 +25,7 @@ service cloud.firestore {
       return (hidden('streaks') || allowed(mode, sid, 'streaks', true))
         && (hidden('gym') || allowed(mode, sid, 'gym', true))
         && (hidden('food') || allowed(mode, sid, 'food', mode == 'couple'))
-        && (hidden('location') || allowed(mode, sid, 'location', mode == 'couple'))
+        && (hidden('location') || (prof().get('locationOn', false) == true && allowed(mode, sid, 'location', false)))
         && (hidden('snaps') || allowed(mode, sid, 'snaps', false))
         && (hidden('snapPics') || allowed(mode, sid, 'snaps', false))
         && (hidden('foodPics') || allowed(mode, sid, 'foodPhotos', false))
@@ -214,7 +214,29 @@ service cloud.firestore {
         function members() { return membersAt(/databases/$(database)/documents/threads/$(id)); }
         allow read: if signedIn() && includesUid(members());
         allow create: if signedIn() && includesUid(members()) && request.resource.data.uid == uid();
-        allow update, delete: if false;
+        // Round 8: only the sender may delete a message. "Delete" turns it into a placeholder
+        // (text and media gone, deletedAt set; the other person sees "Deleted (time)"), and a
+        // disappearing message that ran out may be removed outright by its sender.
+        allow update: if signedIn() && includesUid(members())
+          && resource.data.uid == uid() && request.resource.data.uid == uid()
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.from == resource.data.from
+          && request.resource.data.at == resource.data.at
+          && request.resource.data.deletedAt is string
+          && request.resource.data.keys().hasOnly(['id', 'from', 'name', 'kind', 'at', 'uid', 'deletedAt', 'exp']);
+        allow delete: if signedIn() && resource.data.uid == uid();
+      }
+      // Round 8: emoji reactions, one doc per (message, person): `<msgId>__<code>`.
+      match /reactions/{rid} {
+        function members() { return membersAt(/databases/$(database)/documents/threads/$(id)); }
+        allow read: if signedIn() && includesUid(members());
+        allow create: if signedIn() && includesUid(members()) && request.resource.data.uid == uid()
+          && request.resource.data.emoji is string && request.resource.data.emoji.size() <= 16
+          && rid == request.resource.data.msg + '__' + request.resource.data.code;
+        allow update: if signedIn() && includesUid(members()) && resource.data.uid == uid() && request.resource.data.uid == uid()
+          && request.resource.data.emoji is string && request.resource.data.emoji.size() <= 16
+          && request.resource.data.msg == resource.data.msg && request.resource.data.code == resource.data.code;
+        allow delete: if signedIn() && resource.data.uid == uid();
       }
       match /reads/{rid} {
         function members() { return membersAt(/databases/$(database)/documents/threads/$(id)); }

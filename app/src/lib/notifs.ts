@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react'
 import { store } from './store'
 import { useStoreVersion } from './hooks'
 import { subscribe } from './together'
-import { usePeers, threadView, memoriesOf, type Peer } from './peers'
+import { usePeers, threadView, memoriesOf, isMuted, isReal, type Peer } from './peers'
 import { coachThread, coachReactions } from './coachchat'
 import type { Profile } from './model'
 import { coachLabel } from './utils'
@@ -30,8 +30,9 @@ export function notifications(peers: Peer[]): NItem[] {
   }
   for (const peer of peers) {
     const th = threadView(peer.code); const first = peer.name.split(' ')[0]
-    for (const m of th.msgs) if (m.from !== th.me && m.at > since) {
-      const kind: NKind = m.kind === 'text' ? 'message' : m.kind
+    const muted = isMuted(peer.code) // a muted chat stays out of the feed (memories still show)
+    for (const m of th.msgs) if (!muted && m.from !== th.me && m.at > since && isReal(m)) {
+      const kind: NKind = m.kind === 'text' || m.kind === 'event' ? 'message' : m.kind
       out.push({ id: 'd:' + m.id, kind, at: m.at, who: m.name || first, peer: peer.code, title: kind === 'kiss' ? 'sent you a kiss' : kind === 'nudge' ? 'nudged you 👋' : kind === 'media' ? (m.media?.kind === 'voice' ? 'sent a voice note' : m.media?.kind === 'video' ? 'sent a video' : 'sent a photo') : 'sent a message', text: kind === 'message' || kind === 'media' ? m.text : undefined, url: kind === 'nudge' ? 'progress?photo=1' : `dm?c=${encodeURIComponent(peer.code)}` })
       srcRead['d:' + m.id] = th.myRead
     }

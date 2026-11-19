@@ -12,6 +12,7 @@ process.env.MEDIA_DRIVER ||= 'memory'
 const { createServer } = await import('node:http')
 const { default: coach } = await import('../app/api/coach/[cmd].ts')
 const { default: notify } = await import('../app/api/notify.ts')
+const { default: chat } = await import('../app/api/chat.ts')
 const { default: del } = await import('../app/api/account/delete.ts')
 const { default: claim } = await import('../app/api/account/claim.ts')
 const { default: remind } = await import('../app/api/cron/remind.ts')
@@ -24,6 +25,7 @@ const { default: progress } = await import('../app/api/progress.ts')
 const routes = [
   [/^\/api\/coach\/([^/?]+)/, coach, 'cmd'],
   [/^\/api\/notify$/, notify],
+  [/^\/api\/chat$/, chat],
   [/^\/api\/account\/delete$/, del],
   [/^\/api\/account\/claim$/, claim],
   [/^\/api\/cron\/remind$/, remind],

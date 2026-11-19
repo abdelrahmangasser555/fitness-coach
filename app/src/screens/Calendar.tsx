@@ -9,6 +9,7 @@ import { VBadge } from '@/components/badges'
 import { store } from '@/lib/store'
 import { useStoreVersion } from '@/lib/hooks'
 import { go, getDay, money, useRoute, useToday } from '@/lib/app'
+import { locOn } from '@/lib/live'
 import { K, addDays, dow, fmtDate, mealV, type BlobMeta, type BodyDay, type BodyScan, type CoachNote, type DayPlan, type Expense, type LocDay } from '@/lib/model'
 import { reviewV, snapDayState } from '@/lib/logic'
 import { sessionStats, sessionV, type TrainingSession } from '@/lib/training'
@@ -24,7 +25,7 @@ function dayInfo(d: string) {
   const ss = sessionsOn(d)
   const trained = ss.length > 0 || (day?.workouts ?? []).length > 0 || (day?.gym ?? []).length > 0
   const ev = loc?.events ?? []; const main = ev.length ? ev.reduce((a, e) => ({ ...a, [e.state]: (a[e.state] || 0) + 1 }), {} as Record<string, number>) : null
-  const where = main ? Object.entries(main).sort((a, b) => b[1] - a[1])[0][0] : day?.location
+  const where = !locOn() ? undefined : main ? Object.entries(main).sort((a, b) => b[1] - a[1])[0][0] : day?.location
   return { meals: (day?.meals ?? []).length, snap: !!body?.photos?.length, trained, where, weight: body?.weightKg }
 }
 
@@ -93,10 +94,10 @@ function DayTimeline({ date, today }: { date: string; today: string }) {
   const kcal = meals.reduce((a, m) => a + (m.kcal || 0), 0), protein = meals.reduce((a, m) => a + (m.protein || 0), 0)
   const spend = meals.reduce((a, m) => a + (m.cost || 0), 0) + exps.reduce((a, e) => a + e.amount, 0)
   const items: Item[] = []
-  const ev = [...(loc?.events ?? [])].sort((a, b) => a.at.localeCompare(b.at))
+  const ev = locOn() ? [...(loc?.events ?? [])].sort((a, b) => a.at.localeCompare(b.at)) : []
   ev.forEach((e, i) => { const L = LOC[e.state]; const next = ev[i + 1]
     items.push({ at: e.at, key: 'l' + i, node: <Row fx={L.fx} time={hm(e.at)} tone={L.c} title={<>{e.state === 'out' ? 'Went out' : `At ${L.t.toLowerCase()}`}{e.auto && <Chip className="ml-2">auto</Chip>}</>} sub={next ? `until ${hm(next.at)}` : date === today ? 'still here' : 'last update of the day'} /> }) })
-  if (!ev.length && day?.location) items.push({ at: date + 'T00:00:00Z', key: 'l0', node: <Row fx={LOC[day.location].fx} time="—" tone={LOC[day.location].c} title={`${LOC[day.location].t} day`} sub="No timeline recorded" /> })
+  if (locOn() && !ev.length && day?.location) items.push({ at: date + 'T00:00:00Z', key: 'l0', node: <Row fx={LOC[day.location].fx} time="—" tone={LOC[day.location].c} title={`${LOC[day.location].t} day`} sub="No timeline recorded" /> })
   for (const m of meals) items.push({ at: m.time, key: 'm' + m.id, node: (
     <Row fx="food" time={hm(m.time)} tone="var(--fuel)" title={<span className="flex items-center gap-2">{m.title || 'Meal'}<VBadge state={mealV(m)} compact /></span>}
       sub={[m.kcal ? `${Math.round(m.kcal)} kcal` : m.status === 'pending' ? 'Coach is counting…' : null, m.protein ? `${Math.round(m.protein)} g protein` : null, m.source, m.cost ? money(m.cost) : null].filter(Boolean).join(' · ')}

@@ -14,6 +14,7 @@ import { openSheet } from '@/lib/sheets'
 import { charSrc } from './char'
 import { cn } from '@/lib/utils'
 import { go, toast } from '@/lib/app'
+import { locOn } from '@/lib/live'
 import { acceptRequest, declineRequest, myCodeSync, type Req, type Share } from '@/lib/together'
 import { canonCode } from '@/lib/crypto'
 import { spaceBlobUrl, spaceSync } from '@/lib/spaces'
@@ -50,10 +51,10 @@ export function CoupleBoard({ me, partner, myAvatar }: { me: Share; partner: Sha
           <AnimatePresence>{crown && <motion.div initial={{ y: -10, opacity: 0, rotate: -20 }} animate={{ y: 0, opacity: 1, rotate: isMe ? -14 : 14 }} exit={{ opacity: 0 }} className="absolute -top-6 left-1/2 z-10 -translate-x-1/2"><Fx name="crown" size={38} /></motion.div>}</AnimatePresence>
           {isMe ? <button onClick={() => go('settings')} className="relative block" aria-label="Profile and settings" data-me-avatar><ShareAvatar s={s} local={{ id: myAvatar, sex: s.sex }} size={74} ring="var(--move)" /><CoachBadge /></button>
             : <button onClick={() => openSheet({ kind: 'person', code: s.code, ctx: { kind: 'couple', code: s.code } })} data-open-person={s.name} className="block" aria-label={`Open ${s.name}`}><PeerAvatar s={s} size={74} ring="var(--violet)" /></button>}
-          {s.location?.now && <span className="absolute -bottom-1 -right-1 rounded-full bg-card p-0.5 ring-1 ring-border"><Fx name={LOC[s.location.now][0]} size={22} /></span>}
+          {locOn() && s.location?.now && <span className="absolute -bottom-1 -right-1 rounded-full bg-card p-0.5 ring-1 ring-border"><Fx name={LOC[s.location.now][0]} size={22} /></span>}
         </div>
         <div className="mt-1.5 max-w-full truncate text-[15px] font-bold">{isMe ? 'You' : first(s.name)}</div>
-        <div className="text-[11px] text-muted-foreground">{s.location?.now ? `${LOC[s.location.now][1]} · ${hm(s.location.since)}` : isMe ? '' : 'location private'}</div>
+        {locOn() && <div className="text-[11px] text-muted-foreground">{s.location?.now ? `${LOC[s.location.now][1]} · ${hm(s.location.since)}` : isMe ? '' : 'location private'}</div>}
         <div className="mt-2 w-full">
           {f ? (<>
             <div className="num text-[17px] font-extrabold leading-none">{f.kcal.toLocaleString()}<span className="text-[11px] font-medium text-muted-foreground"> / {f.target.toLocaleString()}</span></div>
@@ -177,7 +178,7 @@ export function SharedDetails({ s, color = 'var(--violet)' }: { s: Share; color?
         </Card>
       )}
       <Card className="flex flex-wrap gap-x-4 gap-y-1.5">
-        {(['streaks', 'gym', 'food', 'location', 'snaps', 'weight'] as const).filter((k) => !s.shares[k]).map((k) => <Locked key={k} what={k[0].toUpperCase() + k.slice(1)} compact />)}
+        {(['streaks', 'gym', 'food', 'location', 'snaps', 'weight'] as const).filter((k) => !s.shares[k] && (k !== 'location' || locOn())).map((k) => <Locked key={k} what={k[0].toUpperCase() + k.slice(1)} compact />)}
         {Object.values(s.shares).every(Boolean) && <span className="text-[12px] text-muted-foreground">{n} shares everything with you 💞</span>}
         <span className="w-full text-[11px] text-muted-foreground">Updated {hm(s.at)}</span>
       </Card>

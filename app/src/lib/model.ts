@@ -38,6 +38,10 @@ export interface Profile {
   /** Groups I'm in (code = GRP-…). The group's own name/image/roles live in its shared space. */
   groups?: { code: string; name?: string; joined: string; owner?: boolean }[]
   /** Defaults per kind of space, plus per-space overrides keyed by the space document id (couple id, FAM…, GRP…). */
+  /** Round 8: the home / office / out live status is off unless switched on in Settings (new flag, so existing users start off too). */
+  locationOn?: boolean
+  /** Round 8: muted 1:1 chats (thread ids `DM_<a>_<b>`): no push, no in-app notification. */
+  mutedThreads?: string[]
   privacy?: { couple?: Privacy; family?: Privacy; group?: Privacy; spaces?: Record<string, Partial<Privacy>> }
   /** Joined from an invite link with the short setup (name, sex, background only). */
   quick?: boolean
@@ -47,8 +51,10 @@ export interface Profile {
 }
 
 export interface Privacy { streaks: boolean; gym: boolean; food: boolean; foodPhotos: boolean; location: boolean; snaps: boolean; weight: boolean }
+/** Is the home / office / out status switched on? Off by default for everyone. */
+export const locationOn = (p?: Pick<Profile, 'locationOn'> | null) => !!p?.locationOn
 export const PRIVACY_DEFAULT: Record<'couple' | 'family' | 'group', Privacy> = {
-  couple: { streaks: true, gym: true, food: true, foodPhotos: false, location: true, snaps: false, weight: false },
+  couple: { streaks: true, gym: true, food: true, foodPhotos: false, location: false, snaps: false, weight: false },
   family: { streaks: true, gym: true, food: false, foodPhotos: false, location: false, snaps: false, weight: false },
   group: { streaks: true, gym: true, food: false, foodPhotos: false, location: false, snaps: false, weight: false },
 }

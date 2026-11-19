@@ -4,8 +4,10 @@
 //
 //   XP      personal progress. Scaled to your own goals, drives levels, never used to rank people.
 //   Points  the competitive currency of partners, families and groups. Each space sets its own values.
+//   Kiss    the "send a kiss" gesture in chats, notifications and the live overlay (not a currency).
 import xpIcon from '../assets/brand/xp.svg'
 import pointsIcon from '../assets/brand/points.svg'
+import kissIcon from '../assets/brand/kiss.svg'
 
 export const BRAND = {
   xp: {
@@ -26,6 +28,17 @@ export const BRAND = {
     gradient: 'linear-gradient(135deg, #fff1b0 0%, #f5b81e 50%, #b86a00 100%)',
     tagline: 'What you compete on with your partner, family and groups',
   },
+  kiss: {
+    name: 'Kiss',
+    short: 'kiss',
+    icon: kissIcon,
+    color: '#ff2e6e',
+    glow: '#ff7aa8',
+    gradient: 'linear-gradient(135deg, #ff9cc0 0%, #ff2e6e 50%, #a80c45 100%)',
+    tagline: 'A little love between partners',
+  },
 } as const
 
-export type Currency = keyof typeof BRAND
+/** The two scoring currencies. `kiss` lives in BRAND for one-place styling but is not a currency. */
+export type Currency = 'xp' | 'points'
+export type BrandMark = keyof typeof BRAND

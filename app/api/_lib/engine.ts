@@ -125,6 +125,8 @@ async function chatMediaOf(S: Bag) {
     const done = new Set((filed?.docs || []).map((d) => d.id))
     for (const d of msgs?.docs || []) {
       const m = d.data()
+      // deleted messages carry no media; disappearing ones that ran out are skipped (the cron removes them)
+      if (m.deletedAt || (m.exp && m.exp <= new Date().toISOString())) continue
       if (m.kind === 'media' && m.media && canon(m.from || '') === canon(S.code) && !done.has(m.id)) {
         items.push({ ref: `t:${id}:m:${m.id}`, kind: m.media.kind, mime: m.media.mime, bytes: m.media.bytes, at: m.at, with: peer.name, target: { ...target('chatMedia'), file: `${(m.at || '').slice(0, 10)} ${m.media.kind} ${m.id.slice(-5)}.jpg` } })
       }
@@ -278,7 +280,7 @@ export async function dispatch(cmd: string, bag: Bag | null, args: string[], fla
     case 'chat-media': { const r = await chatMediaOf(need()); return { count: r.items.length, items: r.items, then: 'export-chat-media <ref> <file> → upload to target folder → mark-chat-media <ref> <fileId> <link>' } }
     case 'export-chat-media': {
       const S = need(); const [, tid, , mid] = args[0].split(':'); const msg = (await db.doc(`threads/${tid}/messages/${mid}`).get()).data()
-      if (!msg?.media) throw new Error('no such media')
+      if (!msg?.media) throw new Error(msg?.deletedAt ? 'message deleted by its sender' : 'no such media')
       const buf = await bytesOf(msg.media.chunks)
       return { base64: buf.toString('base64'), bytes: buf.length, kind: msg.media.kind, mime: msg.media.mime, user: S.id }
     }

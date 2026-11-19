@@ -3,24 +3,14 @@ import { useState } from 'react'
 import { motion } from 'framer-motion'
 import { BarChart3, Settings2 } from 'lucide-react'
 import { PointsDrawer } from './points-system'
+import { savePoints, WHO } from './points-link'
 import { RankingDrawer, SharingDrawer } from './sharing'
 import { PointsIcon } from './currency'
 import { cn } from '@/lib/utils'
-import { toast } from '@/lib/app'
 import { openSheet } from '@/lib/sheets'
-import { coupleSpace, setSpacePoints, space } from '@/lib/together'
-import { setGroupPoints } from '@/lib/groups'
 import type { Board } from '@/lib/boards'
-import type { PointsConfig } from '@/lib/points'
 
-export async function savePoints(b: Pick<Board, 'kind' | 'code'>, cfg: PointsConfig) {
-  if (b.kind === 'group') await setGroupPoints(b.code, cfg)
-  else if (b.kind === 'family') await setSpacePoints(await space('circle', b.code), cfg)
-  else { const sp = await coupleSpace(); if (!sp) throw new Error('Link your partner first'); await setSpacePoints(sp, cfg) }
-  toast('Points system saved')
-}
-const WHO: Record<Board['kind'], string> = { couple: 'Either of you can change these.', family: 'Anyone in the family can change these.', group: 'Only admins can change these.' }
-
+export { savePoints }
 export function SpaceTools({ board, compact, className }: { board: Board; compact?: boolean; className?: string }) {
   const [open, setOpen] = useState<null | 'rank' | 'points' | 'share'>(null)
   const tile = (key: 'rank' | 'points' | 'share', icon: React.ReactNode, label: string, sub?: string) => (

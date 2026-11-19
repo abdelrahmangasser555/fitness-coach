@@ -8,9 +8,19 @@ import { canonCode } from './crypto'
 import { store } from './store'
 import { K, type Profile } from './model'
 import { getMyCode, hooks, myCodeSync, putSpace, putSpaceBytes, scan, space, spaceSync, subscribe, useTogether, type Share, type Space } from './together'
+import { classify } from './spaces'
+import { idToken } from './firebase'
 
 export interface Media { kind: 'image' | 'video' | 'voice'; chunks: string[]; mime: string; bytes: number; w?: number; h?: number; dur?: number; thumb?: string }
-export interface Msg { id: string; from: string; name: string; kind: 'text' | 'kiss' | 'nudge' | 'media'; text?: string; media?: Media; at: string }
+/** A quoted reply: a small snapshot of the message answered, so it still reads right if that one disappears. */
+export interface Reply { id: string; from: string; name: string; kind: Msg['kind']; text?: string; media?: Media['kind'] }
+/**
+ * One chat message. `event` is a system line (e.g. disappearing messages turned on).
+ * `exp` (ISO) makes it a disappearing message: hidden once passed, then removed (the cron and the sender).
+ * `deletedAt` is the "Deleted" placeholder its sender left: text and media are gone.
+ */
+export interface Msg { id: string; from: string; name: string; kind: 'text' | 'kiss' | 'nudge' | 'media' | 'event'; text?: string; media?: Media; at: string; reply?: Reply; exp?: string; deletedAt?: string }
+export interface Reaction { code: string; emoji: string; name?: string; at: string }
 export interface Memory { id: string; by: string; byName: string; date: string; title: string; text?: string; photos: Media[]; at: string }
 export interface Peer { code: string; name: string; sex?: 'male' | 'female'; couple: boolean; family?: boolean; group?: boolean; share?: Share }
 
@@ -54,17 +64,47 @@ export async function memSpace(scope: string) {
   return dmSpace(scope.slice(3))
 }
 
+// ---------- chat settings ----------
+/** Disappearing-message timers offered in a chat's settings (seconds). */
+export const DISAPPEAR: { sec: number; label: string; short: string }[] = [
+  { sec: 0, label: 'Off', short: 'Off' }, { sec: 3600, label: '1 hour', short: '1h' }, { sec: 43200, label: '12 hours', short: '12h' },
+  { sec: 86400, label: '1 day', short: '1d' }, { sec: 604800, label: '1 week', short: '1w' },
+]
+export const disappearLabel = (sec: number) => DISAPPEAR.find((d) => d.sec === sec)?.label ?? `${Math.round(sec / 3600)} hours`
+/** The Firestore thread id for a 1:1 chat, known without opening it (`DM_<a>_<b>`). */
+export function threadIdOf(peer: string) { const me = myCodeSync(); return me ? classify('dm', dmSecret(me, peer)).docId : '' }
+/** Muting is personal: the thread ids live in my profile, so the push sender (server) can skip them too. */
+export function isMuted(peer: string) { const id = threadIdOf(peer); return !!id && (store.get<Profile>(K.profile)?.mutedThreads ?? []).includes(id) }
+export async function setMuted(peer: string, on: boolean) {
+  const p = store.get<Profile>(K.profile); const id = threadIdOf(peer); if (!p || !id) return
+  const cur = (p.mutedThreads ?? []).filter((x) => x !== id)
+  await store.put(K.profile, { ...p, mutedThreads: on ? [...cur, id] : cur })
+}
+
 // ---------- reading ----------
-function msgsOf(sp: Space | undefined): Msg[] { if (!sp) return []; return Object.entries(sp.entries).filter(([k, e]) => k.startsWith('m:') && e.v).map(([, e]) => e.v as Msg).sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)) }
+const live = (m: Msg, now: string) => !m.exp || m.exp > now
+function msgsOf(sp: Space | undefined, now = new Date().toISOString()): Msg[] { if (!sp) return []; return Object.entries(sp.entries).filter(([k, e]) => k.startsWith('m:') && e.v).map(([, e]) => e.v as Msg).filter((m) => live(m, now)).sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)) }
+function reactionsOf(sp: Space | undefined) {
+  const out: Record<string, Reaction[]> = {}
+  for (const [k, e] of Object.entries(sp?.entries ?? {})) {
+    if (!k.startsWith('rx:') || !e.v) continue
+    const [msg, code] = k.slice(3).split(':'); const v = e.v as Reaction
+    if (v.emoji) (out[msg] ??= []).push({ ...v, code: v.code || code })
+  }
+  return out
+}
+/** Messages that count as "something new from them": not system lines, not deleted placeholders. */
+export const isReal = (m: Msg) => m.kind !== 'event' && !m.deletedAt
 export function threadView(peer: string) {
   const sp = dmSync(peer); const me = myCodeSync() ?? ''
   const msgs = msgsOf(sp); const theirRead = (sp?.entries[`read:${canonCode(peer)}`]?.v as string | undefined) ?? ''; const myRead = (sp?.entries[`read:${canonCode(me)}`]?.v as string | undefined) ?? ''
-  const unread = msgs.filter((m) => m.from !== me && m.at > myRead).length
-  return { msgs, me, theirRead, myRead, unread, drive: Object.fromEntries(Object.entries(sp?.entries ?? {}).filter(([k, e]) => k.startsWith('drive:') && !!(e as { v?: unknown }).v).map(([k, e]) => [k.slice(6), (e as { v: { link?: string } }).v])) }
+  const unread = msgs.filter((m) => m.from !== me && m.at > myRead && isReal(m)).length
+  const cfg = (sp?.entries.cfg?.v as { disappear?: { sec?: number; by?: string; name?: string; at?: string } | null } | undefined)
+  return { msgs, me, theirRead, myRead, unread, reactions: reactionsOf(sp), disappear: cfg?.disappear?.sec ?? 0, disappearBy: cfg?.disappear ?? null, docId: sp?.docId ?? '', drive: Object.fromEntries(Object.entries(sp?.entries ?? {}).filter(([k, e]) => k.startsWith('drive:') && !!(e as { v?: unknown }).v).map(([k, e]) => [k.slice(6), (e as { v: { link?: string } }).v])) }
 }
 export function useThread(peer: string | null | undefined) {
   useSyncExternalStore(subscribe, () => (dmSync(peer ?? '')?.top ?? '') + Object.keys(dmSync(peer ?? '')?.entries ?? {}).length)
-  return peer ? threadView(peer) : { msgs: [], me: '', theirRead: '', myRead: '', unread: 0, drive: {} }
+  return peer ? threadView(peer) : { msgs: [], me: '', theirRead: '', myRead: '', unread: 0, reactions: {}, disappear: 0, disappearBy: null, docId: '', drive: {} }
 }
 export function useUnreadPeers() { const peers = usePeers(); useSyncExternalStore(subscribe, () => peers.map((p) => Object.keys(dmSync(p.code)?.entries ?? {}).length).join(',')); return peers.reduce((a, p) => a + threadView(p.code).unread, 0) }
 export function memoriesOf(scope: string): Memory[] { const sp = memSpaceSync(scope); return Object.entries(sp?.entries ?? {}).filter(([k, e]) => k.startsWith('mem:') && !!(e as { v?: unknown }).v).map(([, e]) => (e as { v: Memory }).v).sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at)) }
@@ -72,10 +112,50 @@ export function useMemories(scope: string) { useSyncExternalStore(subscribe, () 
 
 // ---------- writing ----------
 const myName = () => store.get<Profile>(K.profile)?.name?.split(' ')[0] || 'Me'
-export async function sendMsg(peer: string, m: Pick<Msg, 'kind' | 'text' | 'media'>) {
+export async function sendMsg(peer: string, m: Pick<Msg, 'kind' | 'text' | 'media'>, opts: { reply?: Msg | null } = {}) {
   const sp = await dmSpace(peer); const me = (await getMyCode())!
-  const msg: Msg = { id: rid(), from: me, name: myName(), at: new Date().toISOString(), ...m }
+  const at = new Date(); const ttl = m.kind === 'event' ? 0 : threadView(peer).disappear
+  const msg: Msg = { id: rid(), from: me, name: myName(), at: at.toISOString(), ...m }
+  if (ttl > 0) msg.exp = new Date(at.getTime() + ttl * 1000).toISOString()
+  const r = opts.reply
+  if (r && !r.deletedAt) msg.reply = { id: r.id, from: r.from, name: r.name, kind: r.kind, text: r.text?.slice(0, 160), media: r.media?.kind }
   await putSpace(sp, `m:${msg.id}`, msg); return msg
+}
+/** Delete my own message, photo, video or voice note. The server also removes the media from S3; if it can't be
+ *  reached, the placeholder is still written (rules allow only the sender either way). */
+export async function deleteMsg(peer: string, m: Msg) {
+  const sp = await dmSpace(peer); const me = (await getMyCode())!
+  if (canonCode(m.from) !== canonCode(me)) throw new Error('You can only delete your own messages')
+  if (m.deletedAt) return
+  let ok = false
+  try {
+    const r = await fetch('/api/chat', { method: 'POST', headers: { authorization: `Bearer ${await idToken()}`, 'content-type': 'application/json' }, body: JSON.stringify({ op: 'delete', threadId: sp.docId, msgId: m.id }) })
+    ok = r.ok
+  } catch { /* offline: fall back below */ }
+  const at = new Date().toISOString()
+  const ph: Msg = { id: m.id, from: m.from, name: m.name, kind: m.kind, at: m.at, deletedAt: at, ...(m.exp ? { exp: m.exp } : {}) }
+  if (!ok) await putSpace(sp, `m:${m.id}`, ph)
+  else { sp.entries[`m:${m.id}`] = { v: ph, t: at } }
+}
+/** Add, change or remove (null) my emoji on a message. */
+export async function react(peer: string, msgId: string, emoji: string | null) {
+  const sp = await dmSpace(peer); const me = canonCode((await getMyCode())!)
+  await putSpace(sp, `rx:${msgId}:${me}`, emoji ? { emoji, name: myName(), at: new Date().toISOString() } : null)
+}
+/** Turn disappearing messages on (sec > 0) or off for both people; leaves a system line in the chat. Memories stay. */
+export async function setDisappear(peer: string, sec: number) {
+  const sp = await dmSpace(peer)
+  await putSpace(sp, 'cfg', { disappear: sec > 0 ? { sec, by: (await getMyCode())!, name: myName(), at: new Date().toISOString() } : null })
+  await sendMsg(peer, { kind: 'event', text: sec > 0 ? `turned on disappearing messages · ${disappearLabel(sec)}` : 'turned off disappearing messages' })
+}
+/** My own messages that ran out are removed right away (the cron covers everyone else's). */
+export async function sweepExpired(peer: string) {
+  const sp = dmSync(peer); const me = myCodeSync(); if (!sp || !me) return
+  const now = new Date().toISOString()
+  for (const [k, e] of Object.entries(sp.entries)) {
+    const m = e.v as Msg | null
+    if (k.startsWith('m:') && m?.exp && m.exp <= now && canonCode(m.from) === canonCode(me)) await putSpace(sp, k, null).catch(() => {})
+  }
 }
 export async function uploadMedia(sp: Space, m: Omit<Media, 'chunks' | 'bytes'> & { bytes: Uint8Array }, onProgress?: (p: number) => void): Promise<Media> {
   const chunks = await putSpaceBytes(sp, m.bytes, onProgress); const { bytes, ...rest } = m; return { ...rest, chunks, bytes: bytes.length }
@@ -83,7 +163,7 @@ export async function uploadMedia(sp: Space, m: Omit<Media, 'chunks' | 'bytes'> 
 export async function sendMedia(peer: string, m: Omit<Media, 'chunks' | 'bytes'> & { bytes: Uint8Array }, text?: string, onProgress?: (p: number) => void) {
   const media = await uploadMedia(await dmSpace(peer), m, onProgress); return sendMsg(peer, { kind: 'media', media, text })
 }
-export const sendKiss = (peer: string) => sendMsg(peer, { kind: 'kiss', text: '💋' })
+export const sendKiss = (peer: string) => sendMsg(peer, { kind: 'kiss', text: 'Kiss' })
 export const sendNudge = (peer: string) => sendMsg(peer, { kind: 'nudge', text: 'Nudge 👋 Your move, get a win on the board today' })
 export async function markRead(peer: string) {
   const v = threadView(peer); const last = [...v.msgs].reverse().find((m) => m.from !== v.me); if (!last || v.myRead >= last.at) return
@@ -108,11 +188,12 @@ async function checkIncoming() {
   const me = myCodeSync(); if (!me) return
   for (const p of lastPeers) {
     const lk = `fc.seen.${canonCode(me)}.${canonCode(p.code)}`; const seen = localStorage.getItem(lk)
-    const msgs = threadView(p.code).msgs.filter((m) => m.from !== me)
+    const msgs = threadView(p.code).msgs.filter((m) => m.from !== me && isReal(m))
     const newest = msgs[msgs.length - 1]?.at
     if (seen == null) { localStorage.setItem(lk, newest ?? new Date().toISOString()); continue }
     const fresh = msgs.filter((m) => m.at > seen && Date.now() - Date.parse(m.at) < 6 * 3600_000)
     if (newest && newest > seen) localStorage.setItem(lk, newest)
+    if (isMuted(p.code)) continue // muted: no in-app toast or kiss overlay either
     for (const m of fresh.slice(-3)) inListeners.forEach((f) => f(m, p))
   }
 }

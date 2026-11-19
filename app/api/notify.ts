@@ -16,9 +16,19 @@ export default async function handler(req: any, res: any) {
     const text = String(body.body || '')
     const url = String(body.url || '#/today')
     const results: any[] = []
-    for (const id of others) results.push(...await pushTo(id, { title, body: text, url, tag: String(body.type || 'message') }))
-    res.json({ pushed: results.filter((r) => r.ok).length, recipients: others.length })
+    let muted = 0
+    for (const id of others) {
+      // a muted chat never pushes: the recipient keeps the thread id in profile.mutedThreads
+      if (await isMuted(id, threadId)) { muted++; continue }
+      results.push(...await pushTo(id, { title, body: text, url, tag: String(body.type || 'message') }))
+    }
+    res.json({ pushed: results.filter((r) => r.ok).length, recipients: others.length, muted })
   } catch (e) {
     res.status(401).json({ error: (e as Error).message || 'unauthorized' })
   }
+}
+
+async function isMuted(uid: string, threadId: string) {
+  const p = (await db.doc(`users/${uid}`).get().catch(() => null))?.data()?.profile
+  return Array.isArray(p?.mutedThreads) && p.mutedThreads.includes(threadId)
 }

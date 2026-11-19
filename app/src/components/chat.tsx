@@ -127,12 +127,14 @@ export function Lightbox({ url, onClose }: { url: string | null; onClose: () => 
 }
 
 /** Composer: + (photo / video / camera), auto-growing text, mic (tap to record, or hold and release to send) or send. */
-export function Composer({ onSend, onFile, onVoice, placeholder = 'Message', allowVideo = true, allowVoice = true, busy }: { onSend: (t: string) => Promise<void> | void; onFile?: (f: File, kind: 'image' | 'video') => void; onVoice?: (v: { bytes: Uint8Array; mime: string; dur: number }) => void; placeholder?: string; allowVideo?: boolean; allowVoice?: boolean; busy?: string | null }) {
+export function Composer({ onSend, onFile, onVoice, placeholder = 'Message', allowVideo = true, allowVoice = true, busy, above, focusKey }: { onSend: (t: string) => Promise<void> | void; onFile?: (f: File, kind: 'image' | 'video') => void; onVoice?: (v: { bytes: Uint8Array; mime: string; dur: number }) => void; placeholder?: string; allowVideo?: boolean; allowVoice?: boolean; busy?: string | null; above?: ReactNode; focusKey?: string }) {
   const [text, setText] = useState(''); const [plus, setPlus] = useState(false); const ta = useRef<HTMLTextAreaElement>(null)
   const img = useRef<HTMLInputElement>(null); const vid = useRef<HTMLInputElement>(null); const cam = useRef<HTMLInputElement>(null)
   const rec = useRef<VoiceRecorder | null>(null); const [recording, setRecording] = useState<number | null>(null); const [now, setNow] = useState(Date.now()); const down = useRef(0)
   useEffect(() => { if (recording == null) return; const t = setInterval(() => setNow(Date.now()), 250); return () => clearInterval(t) }, [recording])
   useEffect(() => { const el = ta.current; if (!el) return; el.style.height = 'auto'; el.style.height = Math.min(140, el.scrollHeight) + 'px' }, [text])
+  // focus the text box when a reply is picked (focusKey changes)
+  useEffect(() => { if (focusKey) ta.current?.focus() }, [focusKey])
   const send = async () => { const t = text.trim(); if (!t) return; setText(''); await onSend(t); ta.current?.focus() }
   const startRec = async () => { try { rec.current = new VoiceRecorder(); await rec.current.start(); setRecording(Date.now()); setNow(Date.now()) } catch { toast('Allow the microphone to record a voice note'); rec.current = null } }
   const stopRec = async (sendIt: boolean) => { const r = rec.current; rec.current = null; setRecording(null); if (!r) return; if (!sendIt) { r.cancel(); return } const v = await r.stop(); if (v) onVoice?.(v); else toast('Too short, hold a little longer') }
@@ -148,6 +150,7 @@ export function Composer({ onSend, onFile, onVoice, placeholder = 'Message', all
   return (
     <div className="relative">
       {busy && <div data-uploading className="mb-1.5 flex items-center gap-2 px-2 text-[12px] text-muted-foreground"><Loader2 size={13} className="animate-spin" />{busy}</div>}
+      {above}
       <AnimatePresence>{plus && (<motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} className="absolute bottom-full left-0 mb-2 flex gap-2 rounded-[22px] bg-popover p-2 shadow-xl ring-1 ring-border" data-plus-menu>
         {([[<ImageIcon size={20} />, 'Photo', () => img.current?.click()], ...(allowVideo ? [[<Video size={20} />, 'Video', () => vid.current?.click()]] : []), [<Camera size={20} />, 'Camera', () => cam.current?.click()]] as [ReactNode, string, () => void][]).map(([ic, l, f]) => (
           <button key={l} onClick={() => { setPlus(false); f() }} className="flex w-16 flex-col items-center gap-1 rounded-2xl py-2 text-[11.5px] font-semibold hover:bg-secondary"><span className="grid h-10 w-10 place-items-center rounded-full bg-secondary">{ic}</span>{l}</button>))}

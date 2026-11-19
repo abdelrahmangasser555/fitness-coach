@@ -91,7 +91,7 @@ export async function space(label: string, secret: string): Promise<Space> {
   let ready!: () => void
   const sp: Space = { id, label, secret, kind, docId, entries: {}, top: '', ready: new Promise<void>((r) => { ready = r }), reload: async () => { await sp.ready }, resub: () => {} }
   spaces.set(id, sp)
-  let pending = kind === 'thread' ? 4 : kind === 'family' || kind === 'group' ? 3 : kind === 'couple' ? 2 : 1
+  let pending = kind === 'thread' ? 6 : kind === 'family' || kind === 'group' ? 3 : kind === 'couple' ? 2 : 1
   const arm = () => { if (pending > 0 && --pending === 0) ready() }
   // A listener that the rules refuse (the thread doc doesn't exist yet, or we haven't joined the
   // family/group yet) dies for good in the Firestore SDK. Keep retrying with backoff, and restart
@@ -140,7 +140,11 @@ export async function space(label: string, secret: string): Promise<Space> {
     if (kind === 'group') live((onErr) => onSnapshot(subcol(sp, 'roles'), (qs) => rebuild('role:', qs, (d) => strip(d), (_d, id) => `role:${id}`), () => onErr()))
     else live((onErr) => onSnapshot(subcol(sp, 'memories'), (qs) => rebuild('mem:', qs, (d) => strip(d), (_d, id) => `mem:${id}`), () => onErr()))
   } else {
+    // the thread doc carries the chat settings both people share (disappearing messages)
+    live((onErr) => onSnapshot(parentRef(sp), (s) => { setEntry(sp, 'cfg', s.exists() ? { disappear: s.data()?.disappear ?? null } : null, s.data()?.disappear?.at || ''); emit(); arm() }, () => onErr()))
     live((onErr) => onSnapshot(subcol(sp, 'messages'), (qs) => rebuild('m:', qs, (d) => strip(d), (_d, id) => `m:${id}`), () => onErr()))
+    // emoji reactions: one doc per (message, person), so reacting never edits someone else's message
+    live((onErr) => onSnapshot(subcol(sp, 'reactions'), (qs) => rebuild('rx:', qs, (d) => strip(d), (d, id) => `rx:${(d.msg as string) || id.split('__')[0]}:${(d.code as string) || id.split('__')[1]}`), () => onErr()))
     live((onErr) => onSnapshot(subcol(sp, 'reads'), (qs) => {
       for (const k of Object.keys(sp.entries)) if (k.startsWith('read:')) delete sp.entries[k]
       qs.forEach((d) => setEntry(sp, `read:${d.id}`, d.data().at, d.data().at || ''))
@@ -185,13 +189,21 @@ export async function putSpace(sp: Space, k: string, v: unknown) {
     await writeMemberShare(sp, k.slice(6), v, uid)
   } else if (sp.kind === 'group' && k.startsWith('role:')) {
     await writeRole(sp, k.slice(5), v as Record<string, unknown> | null, uid)
-  } else if (sp.kind === 'thread' && (k.startsWith('m:') || k.startsWith('mem:') || k.startsWith('read:'))) {
+  } else if (sp.kind === 'thread' && (k.startsWith('m:') || k.startsWith('mem:') || k.startsWith('read:') || k.startsWith('rx:') || k === 'cfg')) {
     await ensureThread(sp)
     if (k.startsWith('read:')) await setDoc(doc(db, 'threads', sp.docId, 'reads', k.slice(5)), { at: v, uid })
-    else if (k.startsWith('m:')) {
-      if (v == null) return
-      await setDoc(doc(db, 'threads', sp.docId, 'messages', k.slice(2)), docData({ ...(v as object), uid }))
-      void notify(sp, v)
+    else if (k === 'cfg') await updateDoc(parentRef(sp), { disappear: (v as { disappear?: unknown } | null)?.disappear ?? null })
+    else if (k.startsWith('rx:')) {
+      const [msg, code] = k.slice(3).split(':')
+      const ref = doc(db, 'threads', sp.docId, 'reactions', `${msg}__${code}`)
+      if (v == null) await deleteDoc(ref); else await setDoc(ref, docData({ ...(v as object), msg, code, uid }))
+    } else if (k.startsWith('m:')) {
+      const ref = doc(db, 'threads', sp.docId, 'messages', k.slice(2))
+      // null removes my own message for good (a disappearing message that ran out); rules allow only the sender
+      if (v == null) { await deleteDoc(ref); delete sp.entries[k]; emit(); return }
+      await setDoc(ref, docData({ ...(v as object), uid }))
+      // "Deleted" placeholders and chat events never push
+      if (!(v as { deletedAt?: string }).deletedAt && (v as { kind?: string }).kind !== 'event') void notify(sp, v)
     } else await writeMemory(doc(db, 'threads', sp.docId, 'memories', k.slice(4)), v, uid)
   } else if (sp.kind === 'family' && k.startsWith('mem:')) {
     await writeMemory(doc(db, 'families', sp.docId, 'memories', k.slice(4)), v, uid)
@@ -310,7 +322,7 @@ async function notify(sp: Space, v: unknown) {
         type: m.kind === 'kiss' ? 'kiss' : m.kind === 'nudge' ? 'nudge' : 'message',
         threadId: sp.docId,
         title: m.kind === 'kiss' ? `${m.name || 'Your partner'} sent you a kiss` : m.kind === 'nudge' ? `${m.name || 'Your partner'} nudged you` : (m.name || 'New message'),
-        body: m.kind === 'kiss' ? '💋' : m.kind === 'nudge' ? 'Your move 💪 Get a win on the board today.' : (m.text || 'Sent a message'),
+        body: m.kind === 'kiss' ? 'Sent with love' : m.kind === 'nudge' ? 'Your move 💪 Get a win on the board today.' : (m.text || 'Sent a message'),
         url: '#/today',
       }),
     })

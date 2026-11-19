@@ -51,7 +51,7 @@ export function levelTitle(level: number) { return LEVEL_TITLES[Math.min(LEVEL_T
 
 export interface PR { id: string; name: string; kg?: number; reps?: number; date: string }
 export interface Achievement { id: string; title: string; detail: string; unlocked: boolean; progress: number; goal: number }
-export interface Quest { id: string; title: string; progress: number; goal: number; xp: number }
+export interface Quest { id: string; title: string; progress: number; goal: number; xp: number; desc?: string }
 export type XpPart = 'training' | 'food' | 'snaps' | 'weight' | 'records' | 'quests'
 export interface GameState {
   xp: number
@@ -144,10 +144,10 @@ export function gameFromEntries(state: Record<string, Entry>, today: string, ext
       if (foodOk(d)) foodD++
     }
     const q: Quest[] = [
-      { id: 'train', title: `Train ${rates.goalDays} day${rates.goalDays === 1 ? '' : 's'}`, progress: Math.min(rates.goalDays, trained.size), goal: rates.goalDays, xp: 40 },
-      { id: 'snap', title: 'Snap 3 days', progress: Math.min(3, snapDays), goal: 3, xp: 30 },
-      { id: 'meals', title: 'Log food 5 days', progress: Math.min(5, mealDays), goal: 5, xp: 30 },
-      { id: 'target', title: 'On target 3 days', progress: Math.min(3, foodD), goal: 3, xp: 40 },
+      { id: 'train', title: `Train ${rates.goalDays} day${rates.goalDays === 1 ? '' : 's'}`, progress: Math.min(rates.goalDays, trained.size), goal: rates.goalDays, xp: 40, desc: `Finish a verified training session on ${rates.goalDays} different day${rates.goalDays === 1 ? '' : 's'} this week, at the gym or at home. Your weekly goal from your plan.` },
+      { id: 'snap', title: 'Snap 3 days', progress: Math.min(3, snapDays), goal: 3, xp: 30, desc: 'Take your daily progress snap on 3 different days this week. Same spot, same light, so the before / after tells the truth.' },
+      { id: 'meals', title: 'Log food 5 days', progress: Math.min(5, mealDays), goal: 5, xp: 30, desc: 'Log what you eat on 5 days this week. A photo or a quick “I ate…” both count.' },
+      { id: 'target', title: 'On target 3 days', progress: Math.min(3, foodD), goal: 3, xp: 40, desc: 'Finish 3 days this week inside your calorie target with meals your coach verified.' },
     ]
     const qx = q.filter((x) => x.progress >= x.goal).reduce((a, x) => a + x.xp, 0)
     parts.training += train; parts.snaps += snapD * rates.snap; parts.food += foodD * rates.food; parts.quests += qx

@@ -1,23 +1,20 @@
-import { coachLabel } from '@/lib/utils'
+import { cn, coachLabel } from '@/lib/utils'
 import { XpIcon } from '@/components/currency'
 import { motion } from 'framer-motion'
-import { ChevronRight, Repeat, Sparkles, Info } from 'lucide-react'
-import { useState } from 'react'
-import { AnimatePresence } from 'framer-motion'
-import { Card, Chip, SectionTitle, Segmented, Bar, Button } from '@/components/ui'
-import { Rings } from '@/components/rings'
+import { ChevronRight, Repeat } from 'lucide-react'
+import { Card, Chip, SectionTitle } from '@/components/ui'
+import { MiniRings } from '@/components/fuel'
+import { Quests, XpMini } from '@/components/me-game'
+import { BRAND } from '@/config/branding'
 import { Fx, type FxName } from '@/components/fx'
-import { Char } from '@/components/char'
 import { useKey, useStoreVersion } from '@/lib/hooks'
-import { go, getDay, getPlan, updateDay, useDay, useProfile, useToday, money } from '@/lib/app'
+import { go, getDay, getPlan, useDay, useProfile, useToday, money } from '@/lib/app'
 import { openSheet } from '@/lib/sheets'
 import { openCtx } from '@/lib/ctx'
-import { K, adaptiveTarget, baseTargets, fmtDate, gymWindow, sessionFor, sumMacros, type BodyDay, type CoachNote, type DayPlan, type Loc, type Pantry } from '@/lib/model'
+import { K, adaptiveTarget, baseTargets, fmtDate, gymWindow, locationOn, sessionFor, type BodyDay, type CoachNote, type DayPlan, type Pantry } from '@/lib/model'
 import { autoPlan } from '@/lib/planner'
 import { InstallCard } from '@/screens/More'
 import { NotifyCard } from '@/components/notify'
-import { Avatar } from '@/components/avatar'
-import { VBadge } from '@/components/badges'
 import { CoachTimer } from '@/components/coach-timer'
 import { StreakPanel, MilestoneCelebration } from '@/components/streaks'
 import { LocationCard } from '@/components/location'
@@ -25,10 +22,7 @@ import { nowLoc, useStreaks } from '@/lib/live'
 import { useTogether, shareCore, ALL_ON } from '@/lib/together'
 import { MeAvatar } from '@/components/peer-avatar'
 import { useGame } from '@/lib/use-game'
-import { Mascot } from '@/components/mascot'
 import { useTodayWorkout } from '@/components/training'
-import { useCoachUnread, coachMood } from '@/lib/coachchat'
-import { useCoachEta } from '@/screens/Talk'
 import { CoupleBoard, HeadToHead, RequestBanner, SharedDetails } from '@/components/together'
 import { ContextWheel, TogetherStart, useActiveCtx, useContexts } from '@/components/wheel'
 import { FamilyBoard, GroupBoard } from '@/components/groups'
@@ -42,36 +36,28 @@ export default function Today() {
   const pantry = useKey<Pantry>(K.pantry)
   const notes = useKey<CoachNote[]>(K.notes)
   const body = useKey<BodyDay>(K.body(date))
-  const [showAlt, setShowAlt] = useState(false)
   const loc = nowLoc(date) ?? day?.location
   const streaks = useStreaks(p)
   const tv = useTogether()
   const tw = useTodayWorkout()
-  const coachUnread = useCoachUnread(); const eta = useCoachEta()
   const partner = tv.couple?.status === 'active' ? tv.couple.partner : undefined
   const meShare = shareCore(p, tv.code ?? '', ALL_ON)
   const ctxs = useContexts(); const ctx = useActiveCtx(ctxs)
   const showCouple = ctx === 'partner' && !!partner
-  const eaten = sumMacros(day?.meals ?? [])
   const adapt = adaptiveTarget(p, date, getDay, getPlan)
   const base = baseTargets(p)
   const tKcal = coachPlan?.targets?.kcal ?? adapt.today
   const tProt = coachPlan?.targets?.protein ?? base.protein
   const trainMin = (day?.workouts ?? []).reduce((a, w) => a + w.minutes, 0)
-  const { main, alt, isGymDay } = sessionFor(p, date, loc)
-  const session = showAlt ? alt : main
+  const { isGymDay } = sessionFor(p, date, loc)
   const plan = coachPlan ?? autoPlan(p, date, tKcal, tProt, pantry, loc)
-  const pending = (day?.meals ?? []).filter((m) => m.status === 'pending').length
   const hour = new Date().getHours()
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
-  const daysIn = Math.max(0, adapt.days.findIndex((d) => d.date === date))
-  const expectedSoFar = adapt.days.slice(0, daysIn).reduce((a, d) => a + d.target, 0)
   const note = notes?.[notes.length - 1]
-  const allDone = eaten.kcal > 0 && eaten.kcal <= tKcal * 1.05 && eaten.protein >= tProt * 0.9 && trainMin >= 20
 
   return (
     <div>
-      {ctxs.length > 0 && <ContextWheel items={ctxs} active={ctx} />}
+      {ctxs.length > 0 && <ContextWheel items={ctxs} active={ctx} beside={<MiniRings size={34} />} />}
       <RequestBanner requests={tv.requests} />
       {ctx === 'family' && <FamilyBoard />}
       {ctx?.startsWith('g:') && <GroupBoard code={ctx.slice(2)} />}
@@ -80,14 +66,14 @@ export default function Today() {
         <CoupleBoard me={meShare} partner={partner} myAvatar={p.avatar} />
         <HeadToHead me={meShare} partner={partner} />
       </>) : (<>
-      {ctxs.length === 0 && <div className="flex items-center gap-3 pt-1">
-          <MeAvatar id={p.avatar} sex={p.sex} size={52} ring="var(--gold)"  />
+      {ctxs.length === 0 && <div className="flex items-center gap-3 pt-1" data-alone-header>
+          <div className="flex shrink-0 items-center gap-1.5"><MeAvatar id={p.avatar} sex={p.sex} size={52} ring="var(--gold)" /><MiniRings size={40} /></div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2"><span className="truncate text-[12.5px] font-medium uppercase tracking-wide text-muted-foreground">{fmtDate(date, { weekday: 'short', day: 'numeric', month: 'short' })}</span><CoachTimer /><LevelChip /></div>
             <h1 className="truncate text-[27px] font-bold leading-tight tracking-tight">{greet}{p.name ? `, ${p.name.split(' ')[0]}` : ''}</h1>
           </div>
         </div>}
-        {ctxs.length === 0 && <div data-partner-code={tv.code || ''}><TogetherStart /></div>}
+        {ctxs.length === 0 && <AloneToday tKcal={tKcal} tProt={tProt} trainT={tw.workout.minutes || 20} />}
         {ctxs.length > 0 && <div className="mt-2 flex items-center justify-between"><span className="text-[12.5px] font-medium uppercase tracking-wide text-muted-foreground">{greet}{p.name ? `, ${p.name.split(' ')[0]}` : ''}</span><CoachTimer /><LevelChip /></div>}
         {tv.couple?.status === 'pending' && ctx === 'partner' && <button onClick={() => openCtx({ kind: 'partnerOpts' })} className="mt-3 flex w-full items-center gap-2 rounded-2xl bg-secondary/70 px-3 py-2 text-left text-[12.5px] text-muted-foreground"><Fx name="link" size={22} />Waiting for {tv.couple.name ?? 'your partner'} to accept your link…</button>}
         <StreakPanel s={streaks} />
@@ -109,50 +95,18 @@ export default function Today() {
         </motion.button>
       </div>
 
-      <motion.button whileTap={{ scale: 0.97 }} onClick={() => go('talk')} data-action="talk-coach" className="relative mt-2.5 flex w-full items-center gap-3 overflow-hidden rounded-[24px] bg-gradient-to-r from-[#2bb59a]/25 via-card to-card p-2.5 pr-3 text-left ring-1 ring-[#2bb59a]/40">
-        <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#5fe0c0] to-[#2bb59a]"><Mascot mood={coachUnread ? coachMood() : 'happy'} size={52} className="mt-1.5" /></span>
-        <span className="min-w-0 flex-1"><span className="block text-[16px] font-extrabold leading-tight">Talk to {coachLabel(p.coachName)}</span><span className="block truncate text-[12px] text-muted-foreground">{coachUnread ? `${coachUnread} new message${coachUnread > 1 ? 's' : ''} for you` : `Available within ${eta} min · English, عربي or Franco`}</span></span>
-        {coachUnread > 0 ? <span className="num rounded-full bg-[var(--move)] px-2 py-0.5 text-[12px] font-extrabold text-white">{coachUnread}</span> : <ChevronRight size={18} className="text-muted-foreground" />}
-      </motion.button>
+      <div className="mt-2.5 grid grid-cols-4 gap-2" data-quick-actions>
+        <QuickTile fx="food" label="Log food" k="food" onClick={() => openSheet({ kind: 'food' })} />
+        <QuickTile fx="calendar" label="Records" k="records" onClick={() => go('calendar')} />
+        <ProgressTile />
+        <QuickTile fx="flame" label="Streaks" k="streaks" onClick={() => go('streaks')} />
+      </div>
 
-      <LocationCard p={p} date={date} isGymDay={isGymDay} />
+      {locationOn(p) && <LocationCard p={p} date={date} isGymDay={isGymDay} />}
       {showCouple && <StreakPanel s={streaks} />}
       {showCouple && partner && <div className="mt-3"><SharedDetails s={partner} /></div>}
 
       <NotifyCard />
-
-      <Card className="mt-3">
-        <div className="flex items-center gap-5">
-          <Rings size={150} stroke={16} rings={[
-            { value: eaten.kcal, max: tKcal, from: 'var(--move)', to: 'var(--move-2)' },
-            { value: eaten.protein, max: tProt, from: 'var(--fuel)', to: 'var(--fuel-2)' },
-            { value: trainMin, max: tw.workout.minutes || 20, from: 'var(--train)', to: 'var(--train-2)' },
-          ]} />
-          <div className="min-w-0 flex-1 space-y-3">
-            <RingStat label="Fuel" color="var(--move)" v={eaten.kcal} t={tKcal} unit="kcal" />
-            <RingStat label="Protein" color="var(--fuel)" v={eaten.protein} t={tProt} unit="g" />
-            <RingStat label="Train" color="var(--train)" v={trainMin} t={tw.workout.minutes || 20} unit="min" />
-          </div>
-        </div>
-        {pending > 0 && <div className="mt-3 flex items-center gap-2 rounded-xl bg-secondary px-3 py-2 text-[12.5px]"><VBadge state="pending" compact /><span className="text-muted-foreground">{pending} meal{pending > 1 ? 's' : ''} waiting for your coach to verify</span></div>}
-        {adapt.adj !== 0 && !coachPlan?.targets?.kcal && <div className="mt-3 flex items-start gap-2 rounded-xl bg-secondary px-3 py-2 text-[12.5px] text-muted-foreground"><Info size={14} className="mt-0.5 shrink-0" />{adapt.adj < 0 ? `${Math.abs(adapt.adj)} kcal lighter today to balance earlier in the week. No stress, it evens out.` : `+${adapt.adj} kcal today, you’ve been under. Fuel the training.`}</div>}
-        {base.estimated && <button onClick={() => go('settings')} className="mt-3 flex w-full items-center gap-2 rounded-xl bg-[var(--gold)]/12 px-3 py-2 text-left text-[12.5px] text-[var(--gold)]"><Sparkles size={14} /> Add age, height & weight for exact targets <ChevronRight size={14} className="ml-auto" /></button>}
-      </Card>
-
-      {allDone && (
-        <Card className="mt-3 flex items-center gap-3 bg-gradient-to-br from-[var(--move)]/15 to-[var(--train)]/10">
-          <Char name="celebrate" size={84} />
-          <div><div className="text-[16px] font-bold">All rings closed!</div><div className="text-[13px] text-muted-foreground">Fuel on target, protein hit, training done. That’s how the belly goes.</div></div>
-        </Card>
-      )}
-
-      <div className="mt-3 grid grid-cols-4 gap-2">
-        {([['food', 'Log food', () => openSheet({ kind: 'food' })], ['calendar', 'Records', () => go('train')], ['bodyscan', 'Scan', () => openSheet({ kind: 'scan' })], ['flame', 'Streaks', () => go('streaks')]] as [FxName, string, () => void][]).map(([fx, l, f]) => (
-          <motion.button whileTap={{ scale: 0.94 }} key={fx} onClick={f} className="flex flex-col items-center gap-1.5 rounded-[20px] bg-card py-3 ring-1 ring-border">
-            <Fx name={fx} size={44} /><span className="text-[11.5px] font-semibold">{l}</span>
-          </motion.button>
-        ))}
-      </div>
 
       {note && (
         <Card className="mt-3" onClick={() => go('talk')}>
@@ -193,35 +147,11 @@ export default function Today() {
         {plan.note && <div className="px-4 py-3 text-[12.5px] text-muted-foreground">{plan.note}</div>}
       </Card>
 
-      <SectionTitle sub="Overshoot one day, the next 1-2 days ease off gently">This week’s fuel budget</SectionTitle>
-      <Card>
-        <div className="flex items-baseline justify-between"><div className="num text-[24px] font-bold">{adapt.weekEaten.toLocaleString()}<span className="ml-1 text-[13px] font-medium text-muted-foreground">/ {adapt.weekTarget.toLocaleString()} kcal</span></div><span className="text-[12px] text-muted-foreground">Sat → Fri</span></div>
-        <Bar className="mt-3 h-3" value={adapt.weekEaten} max={adapt.weekTarget} marker={expectedSoFar + tKcal} />
-        <div className="mt-4 grid grid-cols-7 gap-1.5">
-          {adapt.days.map((d) => { const pct = Math.min(1.25, d.eaten / d.target); const isT = d.date === date; return (
-            <div key={d.date} className="flex flex-col items-center gap-1">
-              <div className="relative h-16 w-full overflow-hidden rounded-lg bg-secondary">
-                <motion.div initial={{ height: 0 }} animate={{ height: `${(pct / 1.25) * 100}%` }} className="absolute bottom-0 w-full rounded-lg" style={{ background: d.eaten > d.target * 1.05 ? 'var(--gold)' : 'var(--move)' }} />
-                <div className="absolute w-full border-t border-dashed border-foreground/40" style={{ bottom: `${(1 / 1.25) * 100}%` }} />
-              </div>
-              <span className={`text-[10.5px] font-semibold ${isT ? 'text-foreground' : 'text-muted-foreground'}`}>{fmtDate(d.date, { weekday: 'narrow' })}</span>
-              <span className="num text-[9.5px] text-muted-foreground">{d.target}</span>
-            </div>) })}
-        </div>
-      </Card>
+      {ctxs.length === 0 && <div className="mt-4" data-partner-code={tv.code || ''}><TogetherStart /></div>}
       <InstallCard />
     </div>
   )
 }
-function RingStat({ label, color, v, t, unit }: { label: string; color: string; v: number; t: number; unit: string }) {
-  return (
-    <div>
-      <div className="text-[12px] font-semibold" style={{ color }}>{label}</div>
-      <div className="num text-[20px] font-bold leading-tight">{Math.round(v).toLocaleString()}<span className="text-[13px] font-medium text-muted-foreground">/{Math.round(t).toLocaleString()} {unit}</span></div>
-    </div>
-  )
-}
-
 /** Small level badge in the header: the game is one tap away from Today. */
 function LevelChip() {
   const g = useGame()
@@ -231,5 +161,52 @@ function LevelChip() {
       <span className="num relative text-[11px] font-black">{g.level.level}</span>
       <XpIcon size={11} className="absolute -bottom-1 -right-1" />
     </button>
+  )
+}
+
+/** One of the four quick tiles under Start training / Snap. */
+function QuickTile({ fx, label, k, onClick }: { fx: FxName; label: string; k: string; onClick: () => void }) {
+  return (
+    <motion.button whileTap={{ scale: 0.94 }} onClick={onClick} data-quick={k} className="flex flex-col items-center gap-1.5 rounded-[20px] bg-card py-3 ring-1 ring-border">
+      <Fx name={fx} size={44} /><span className="text-[11.5px] font-semibold">{label}</span>
+    </motion.button>
+  )
+}
+/** Progress tile: my level with the XP to the next level as a ring around it. */
+function ProgressTile() {
+  const g = useGame(); const r = 19, c = 2 * Math.PI * r
+  return (
+    <motion.button whileTap={{ scale: 0.94 }} onClick={() => go('progress')} data-quick="progress" data-level-tile={g.level.level} aria-label={`Progress, level ${g.level.level}`} className="flex flex-col items-center gap-1.5 rounded-[20px] bg-card py-3 ring-1 ring-border">
+      <span className="relative grid h-11 w-11 place-items-center">
+        <svg viewBox="0 0 44 44" className="absolute inset-0 -rotate-90"><circle cx="22" cy="22" r={r} fill="none" stroke="var(--secondary)" strokeWidth="4.5" /><motion.circle cx="22" cy="22" r={r} fill="none" stroke={BRAND.xp.color} strokeWidth="4.5" strokeLinecap="round" strokeDasharray={c} initial={{ strokeDashoffset: c }} animate={{ strokeDashoffset: c * (1 - g.level.pct) }} transition={{ duration: 0.9 }} /></svg>
+        <span className="num text-[16px] font-black">{g.level.level}</span>
+        <XpIcon size={14} className="absolute -bottom-0.5 -right-1" />
+      </span>
+      <span className="text-[11.5px] font-semibold">Progress</span>
+    </motion.button>
+  )
+}
+/** No partner, family or group: Today shows my own game instead of a board: XP and level, today's targets, quests. */
+function AloneToday({ tKcal, tProt, trainT }: { tKcal: number; tProt: number; trainT: number }) {
+  const g = useGame(); const w = g.weight
+  const rows: [FxName, string, string, string][] = [
+    ['food', 'Fuel', `${tKcal.toLocaleString()} kcal`, 'var(--move)'],
+    ['progress', 'Protein', `${tProt} g`, 'var(--fuel)'],
+    ['workout', 'Train', `${trainT} min`, 'var(--train)'],
+    ...(w?.target ? [['medal', 'Weight', `${w.target} kg`, 'var(--violet)'] as [FxName, string, string, string]] : []),
+  ]
+  return (
+    <div data-alone-today>
+      <XpMini game={g} />
+      <SectionTitle sub="Set from your goal and plan" action={<button onClick={() => go('settings')} className="text-[13px] font-medium text-[var(--violet)]">Edit</button>}>Today’s targets</SectionTitle>
+      <div className={cn('grid gap-2', rows.length === 4 ? 'grid-cols-4' : 'grid-cols-3')} data-targets>
+        {rows.map(([fx, l, v, c]) => (
+          <div key={l} className="flex flex-col items-center rounded-[20px] bg-card px-1 py-2.5 text-center ring-1 ring-border" data-target={l.toLowerCase()}>
+            <Fx name={fx} size={30} /><div className="mt-1 text-[10.5px] font-semibold uppercase tracking-wide" style={{ color: c }}>{l}</div><div className="num text-[13.5px] font-bold leading-tight">{v}</div>
+          </div>
+        ))}
+      </div>
+      <Quests game={g} compact />
+    </div>
   )
 }

@@ -1,6 +1,7 @@
 import { bearer, db } from '../_lib/admin.ts'
 import { loadBag } from '../_lib/state.ts'
 import { runReminders } from '../_lib/engine.ts'
+import { purgeExpired } from '../_lib/chat.ts'
 
 export default async function handler(req: any, res: any) {
   const secret = process.env.CRON_SECRET || (process.env.FIRESTORE_EMULATOR_HOST ? 'dev-cron' : '')
@@ -17,5 +18,6 @@ export default async function handler(req: any, res: any) {
       if (r.sent?.length) sent.push({ u: d.id.slice(0, 8), sent: r.sent.map((x: { k: string }) => x.k) })
     } catch (e) { sent.push({ u: d.id.slice(0, 8), error: (e as Error).message }) }
   }
-  res.json({ ok: true, users: users.size, sent })
+  const expired = await purgeExpired().catch((e) => ({ error: (e as Error).message }))
+  res.json({ ok: true, users: users.size, sent, expired })
 }

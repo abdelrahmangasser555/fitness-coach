@@ -146,7 +146,7 @@ export function shareCore(p: Profile, code: string, pr: Privacy, cfg?: PointsCon
   const bodies = store.keysWithPrefix('body:').map((k) => store.get<BodyDay>(k)!).filter(Boolean)
   if (pr.snaps) { const withPh = bodies.filter((b) => b.photos?.length); const last = withPh[withPh.length - 1]; out.snaps = { last: last?.date, count: withPh.length } }
   if (pr.weight) { const ws = bodies.filter((b) => b.weightKg); const now = ws[ws.length - 1]?.weightKg ?? p.weightKg; const start = ws[0]?.weightKg ?? p.weightKg; out.weight = { now, start, change: now != null && start != null ? Math.round((now - start) * 10) / 10 : undefined } }
-  if (pr.location) { const e = currentLoc(store.get<LocDay>(K.loc(t))); out.location = { now: e?.state, since: e?.at } }
+  if (pr.location && p.locationOn) { const e = currentLoc(store.get<LocDay>(K.loc(t))); out.location = { now: e?.state, since: e?.at } }
   return out
 }
 export const ALL_ON: Privacy = { streaks: true, gym: true, food: true, foodPhotos: true, location: true, snaps: true, weight: true }

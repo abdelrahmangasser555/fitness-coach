@@ -3,11 +3,14 @@
 // share them), streaks, a 5-week training calendar and the last messages between you.
 import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { MessageCircle, Heart, ChevronRight, Check, Mic, Image as ImageIcon, Video, Hand, Lock, EyeOff } from 'lucide-react'
+import { MessageCircle, ChevronRight, Check, Mic, Image as ImageIcon, Video, Hand, Lock, EyeOff } from 'lucide-react'
 import { Sheet } from './ui'
+import { PointsLink } from './points-link'
+import { KissIcon } from './currency'
 import { Fx, type FxName } from './fx'
 import { PeerAvatar, trainingOf, useHdAvatar, useNow } from './peer-avatar'
 import { go, toast } from '@/lib/app'
+import { locOn } from '@/lib/live'
 import { openViewer } from '@/lib/viewer'
 import { coachLabel, cn } from '@/lib/utils'
 import { feedback } from '@/lib/feedback'
@@ -37,7 +40,7 @@ export function PersonSheet({ code, ctx, onClose }: { code: string | null; ctx?:
   const canChat = !!(peer?.couple || peer?.family || peer?.group)
   const act = async (k: 'kiss' | 'nudge') => {
     if (!peer || busy) return; setBusy(k)
-    try { if (k === 'kiss') { await sendKiss(peer.code); setBurst((b) => b + 1); feedback('kiss'); toast(`Kiss sent to ${first} 💋`) } else { await sendNudge(peer.code); feedback('nudge'); toast(`${first} got a nudge from you 👋`) } }
+    try { if (k === 'kiss') { await sendKiss(peer.code); setBurst((b) => b + 1); feedback('kiss'); toast(`Kiss sent to ${first}`) } else { await sendNudge(peer.code); feedback('nudge'); toast(`${first} got a nudge from you 👋`) } }
     catch (e) { feedback('error'); toast((e as Error).message) } finally { setBusy(null) }
   }
   const chat = () => { if (!peer) return; onClose(); go(`dm?c=${encodeURIComponent(peer.code)}`) }
@@ -55,7 +58,7 @@ export function PersonSheet({ code, ctx, onClose }: { code: string | null; ctx?:
             <div className="mt-0.5 flex items-center gap-1.5 text-[13px] text-muted-foreground"><Fx name="app" size={16} />{coachLabel(s?.coachName)}</div>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {tr ? <span data-person-training className="flex items-center gap-1 rounded-full bg-[var(--train)] px-2.5 py-1 text-[12px] font-bold text-black"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-black" />Training · {tr.title || 'session'} · {Math.floor((now - Date.parse(tr.since)) / 60000)}m</span> : null}
-              {s?.location?.now && LOC[s.location.now] && <span className="flex items-center gap-1 rounded-full bg-secondary px-2.5 py-1 text-[12px] font-semibold"><Fx name={LOC[s.location.now][0]} size={15} />{LOC[s.location.now][1]} · {hm(s.location.since)}</span>}
+              {locOn() && s?.location?.now && LOC[s.location.now] && <span className="flex items-center gap-1 rounded-full bg-secondary px-2.5 py-1 text-[12px] font-semibold"><Fx name={LOC[s.location.now][0]} size={15} />{LOC[s.location.now][1]} · {hm(s.location.since)}</span>}
             </div>
           </div>
         </div>
@@ -66,13 +69,14 @@ export function PersonSheet({ code, ctx, onClose }: { code: string | null; ctx?:
             <MessageCircle size={22} />Chat{th.unread > 0 && <span className="num absolute right-2 top-2 rounded-full bg-white px-1.5 text-[11px] font-extrabold" style={{ color: accent }}>{th.unread}</span>}
           </motion.button>
           {peer.couple && <motion.button whileTap={{ scale: 0.9 }} data-person-kiss disabled={busy === 'kiss'} onClick={() => act('kiss')} className="flex h-[72px] flex-col items-center justify-center gap-1 rounded-[20px] bg-[#ff2f6d]/15 font-bold text-[#ff4f84]">
-            <motion.span animate={{ scale: [1, 1.18, 1] }} transition={{ repeat: Infinity, duration: 1.2 }}><Heart size={22} fill="currentColor" /></motion.span>Kiss
+            <motion.span animate={{ scale: [1, 1.18, 1] }} transition={{ repeat: Infinity, duration: 1.2 }}><KissIcon size={28} /></motion.span>Kiss
           </motion.button>}
           <motion.button whileTap={{ scale: 0.95 }} data-person-nudge disabled={busy === 'nudge'} onClick={() => act('nudge')} className="flex h-[72px] flex-col items-center justify-center gap-1 rounded-[20px] bg-secondary font-bold">
             <motion.span animate={busy === 'nudge' ? { rotate: [0, -20, 20, -10, 0] } : {}} transition={{ duration: 0.6 }}><Hand size={22} /></motion.span>Nudge
           </motion.button>
         </div>}
 
+        {board && <PointsLink board={board} className="mt-2" />}
         {board && row && <PointsPanel s={s} name={first} pts={row.pts} place={placeIn(board.rows, row.code)} of={board.rows.length} title={board.kind === 'couple' ? 'you two' : board.title} sp={board.kind === 'couple' ? coupleSpaceSync() : board.kind === 'family' ? spaceSync('circle', board.code) : spaceSync('group', board.code)} />}
         <Streaks s={s} />
         <MonthDots s={s} name={first} />
@@ -138,7 +142,7 @@ function MonthDots({ s, name }: { s?: Share; name: string }) {
 
 function Recent({ msgs, me, name, onOpen }: { msgs: Msg[]; me: string; name: string; onOpen: () => void }) {
   const last = msgs.slice(-4).reverse()
-  const icon = (m: Msg) => m.kind === 'kiss' ? <Heart size={13} fill="currentColor" className="text-[#ff4f84]" /> : m.kind === 'nudge' ? <Hand size={13} /> : m.media?.kind === 'voice' ? <Mic size={13} /> : m.media?.kind === 'video' ? <Video size={13} /> : m.media ? <ImageIcon size={13} /> : null
+  const icon = (m: Msg) => m.kind === 'kiss' ? <KissIcon size={14} /> : m.kind === 'nudge' ? <Hand size={13} /> : m.media?.kind === 'voice' ? <Mic size={13} /> : m.media?.kind === 'video' ? <Video size={13} /> : m.media ? <ImageIcon size={13} /> : null
   const text = (m: Msg) => m.kind === 'kiss' ? 'Kiss' : m.kind === 'nudge' ? 'Nudge' : m.text || (m.media?.kind === 'voice' ? 'Voice note' : m.media?.kind === 'video' ? 'Video' : 'Photo')
   return (
     <section className="mt-5" data-person-recent>

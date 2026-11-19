@@ -41,7 +41,8 @@ const STEP = 32 // degrees between items
 const R = 150
 const RY = 105 // the dial is a flattened arc so two items fit on each side
 const TOP = 60 // y of the selected item's centre
-export function ContextWheel({ items, active }: { items: CtxItem[]; active: string | null }) {
+const PAD = 26 // room above the road's apex for half its stroke
+export function ContextWheel({ items, active, beside }: { items: CtxItem[]; active: string | null; beside?: React.ReactNode }) {
   const p = useProfile()
   const idx = Math.max(0, items.findIndex((i) => i.id === active))
   const [pos, setPos] = useState(idx); const [drag, setDrag] = useState(false)
@@ -66,10 +67,11 @@ export function ContextWheel({ items, active }: { items: CtxItem[]; active: stri
   const cur = items[idx]
   return (
     <div className="relative -mx-4 select-none" data-ctx-wheel={active ?? ''}>
-      <div className="absolute left-4 top-0 z-20"><MeAvatar id={p?.avatar} sex={p?.sex} size={40} /></div>
+      <div className="absolute left-4 top-0 z-20 flex items-center gap-1.5"><MeAvatar id={p?.avatar} sex={p?.sex} size={40} />{beside}</div>
       <button onClick={() => openCtx({ kind: 'add' })} aria-label="Add group, family or partner" data-ctx-plus className="absolute right-4 top-0 z-20 grid h-10 w-10 place-items-center rounded-full bg-[var(--move)] text-white shadow-[0_6px_18px_-6px_var(--move)] active:scale-95"><Plus size={22} strokeWidth={2.6} /></button>
       <div ref={box} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { st.current = null; setDrag(false) }} className="relative h-[158px] touch-pan-y overflow-clip">
-        <svg className="pointer-events-none absolute left-1/2 -translate-x-1/2" style={{ top: TOP }} width={R * 2 + 40} height={RY} viewBox={`${-R - 20} 0 ${R * 2 + 40} ${RY}`}>
+        {/* the road: drawn with room above its apex, so the 44px stroke is never cut off at the top */}
+        <svg className="pointer-events-none absolute left-1/2 -translate-x-1/2" style={{ top: TOP - PAD }} width={R * 2 + 40} height={RY + PAD} viewBox={`${-R - 20} ${-PAD} ${R * 2 + 40} ${RY + PAD}`}>
           <path d={`M ${-R} ${RY} A ${R} ${RY} 0 0 1 ${R} ${RY}`} fill="none" stroke="currentColor" strokeOpacity=".09" strokeWidth="44" strokeLinecap="round" />
           <path d={`M ${-R} ${RY} A ${R} ${RY} 0 0 1 ${R} ${RY}`} fill="none" stroke="currentColor" strokeOpacity=".12" strokeDasharray="2 8" strokeWidth="2" />
         </svg>

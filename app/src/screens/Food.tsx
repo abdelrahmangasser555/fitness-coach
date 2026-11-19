@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Plus, Trash2, Pencil, ChevronRight } from 'lucide-react'
 import { Bar, Button, Card, Chip, SectionTitle, Sheet } from '@/components/ui'
@@ -7,12 +7,12 @@ import { Char } from '@/components/char'
 import { Thumb } from '@/components/sheets'
 import { VBadge } from '@/components/badges'
 import { mealV } from '@/lib/logic'
-import { KcalBars } from '@/components/charts'
+import { WeekFuelPager } from '@/components/fuel'
 import { useKey, useStoreVersion } from '@/lib/hooks'
 import { monthSpend } from '@/screens/More'
-import { getDay, getPlan, updateDay, useDay, useProfile, useToday, money, toast, go } from '@/lib/app'
+import { getDay, getPlan, updateDay, useDay, useProfile, useRoute, useToday, money, toast, go } from '@/lib/app'
 import { openSheet } from '@/lib/sheets'
-import { K, addDays, adaptiveTarget, baseTargets, fmtDate, sumMacros, type Expense, type FoodEntry } from '@/lib/model'
+import { K, adaptiveTarget, baseTargets, fmtDate, sumMacros, type Expense, type FoodEntry } from '@/lib/model'
 import { cn } from '@/lib/utils'
 
 const SRC_FX: Record<string, [FxName, string]> = { home: ['home', 'Home'], mum: ['mum', 'Mum'], outside: ['outside', 'Outside'], groceries: ['groceries', 'Groceries'] }
@@ -22,7 +22,9 @@ export default function Food() {
   useStoreVersion()
   const p = useProfile()!
   const t = useToday()
-  const [date, setDate] = useState(t)
+  const route = useRoute(); const q = route.q.get('d')
+  const [date, setDate] = useState(q && /^\d{4}-\d{2}-\d{2}$/.test(q) && q <= t ? q : t)
+  useEffect(() => { if (q && /^\d{4}-\d{2}-\d{2}$/.test(q) && q <= t) setDate(q) }, [q])
   const [open, setOpen] = useState<FoodEntry | null>(null)
   const day = useDay(date)
   const meals = (day?.meals ?? []).slice().sort((a, b) => a.time.localeCompare(b.time))
@@ -30,8 +32,6 @@ export default function Food() {
   const base = baseTargets(p)
   const adapt = adaptiveTarget(p, date, getDay, getPlan)
   const kcalT = getPlan(date)?.targets?.kcal ?? adapt.today
-  const days = Array.from({ length: 7 }, (_, i) => addDays(t, i - 6))
-  const chart = adapt.days.map((d) => ({ day: fmtDate(d.date, { weekday: 'short' }), eaten: d.eaten, target: d.target }))
   const spent = meals.reduce((a, e) => a + (e.cost || 0), 0)
 
   return (
@@ -41,14 +41,7 @@ export default function Food() {
         <div className="flex gap-2"><Button size="sm" variant="secondary" data-open-pantry onClick={() => go('pantry')}><Fx name="pantry" size={20} />Pantry</Button><Button size="sm" variant="move" onClick={() => openSheet({ kind: 'food', date })}><Plus size={15} /> Log</Button></div>
       </div>
       <FoodBudgetCard />
-      <div className="no-scrollbar -mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1">
-        {days.map((d) => { const on = d === date; const lg = getDay(d); const has = (lg?.meals?.length ?? 0) > 0; return (
-          <button key={d} onClick={() => setDate(d)} className={cn('flex min-w-[46px] flex-1 flex-col items-center rounded-2xl py-2 ring-1 transition', on ? 'bg-primary text-primary-foreground ring-transparent' : 'bg-card ring-border')}>
-            <span className="text-[10.5px] font-semibold uppercase opacity-70">{fmtDate(d, { weekday: 'short' })}</span>
-            <span className="num text-[17px] font-bold">{fmtDate(d, { day: 'numeric' })}</span>
-            <span className={cn('mt-0.5 h-1.5 w-1.5 rounded-full', has ? 'bg-[var(--move)]' : 'bg-transparent')} />
-          </button>) })}
-      </div>
+      <WeekFuelPager selected={date} onSelect={setDate} />
 
       <Card className="mt-3">
         <div className="flex items-end justify-between">
@@ -87,8 +80,6 @@ export default function Food() {
         </div>
       )}
 
-      <SectionTitle sub="Bars: eaten vs adaptive target">This week</SectionTitle>
-      <Card className="px-2 pb-2"><KcalBars data={chart} /></Card>
 
       <Sheet open={!!open} onClose={() => setOpen(null)} title={open?.title}>
         {open && (<div>

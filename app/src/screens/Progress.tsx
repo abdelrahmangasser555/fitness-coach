@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { ArrowDown, ArrowUp, ChevronsLeftRight, Flame, Lock, Plus, Play } from 'lucide-react'
+import { ArrowDown, ArrowUp, Camera, ChevronsLeftRight, Flame, Lock, Plus, Play } from 'lucide-react'
 import { VBadge } from '@/components/badges'
 import { reviewV } from '@/lib/logic'
 import { Button, Card, Chip, Empty, SectionTitle, Segmented } from '@/components/ui'
@@ -16,11 +16,7 @@ import { K, fmtDate, type BlobMeta, type BodyDay, type BodyScan } from '@/lib/mo
 import { cn } from '@/lib/utils'
 import { useGame } from '@/lib/use-game'
 import { openViewer } from '@/lib/viewer'
-import { Pts, Xp, XpIcon } from '@/components/currency'
-import { BRAND } from '@/config/branding'
-import { useBoards, placeIn } from '@/lib/boards'
-import { RankingDrawer } from '@/components/sharing'
-import type { XpPart } from '@/lib/game'
+import { Quests, WeightGoal, XpLevel } from '@/components/me-game'
 
 type Metric = 'weightKg' | 'bodyFatPct' | 'muscleKg' | 'waistCm'
 const METRICS: { key: Metric; label: string; unit: string; tone: 'violet' | 'move' | 'fuel' | 'train'; goodDown: boolean }[] = [
@@ -65,7 +61,10 @@ export default function Progress() {
     <div data-progress>
       <div className="mt-3 flex items-center justify-between">
         <h1 className="text-[30px] font-bold tracking-tight">Progress</h1>
-        <Button size="sm" variant="secondary" onClick={() => openSheet({ kind: 'scan' })}><Plus size={15} /> Scan</Button>
+        <div className="flex gap-2" data-progress-actions>
+          <Button size="sm" variant="train" data-progress-snap onClick={() => openSheet({ kind: 'photo' })}><Camera size={15} /> Snap</Button>
+          <Button size="sm" variant="secondary" data-progress-scan onClick={() => openSheet({ kind: 'scan' })}><Plus size={15} /> Scan</Button>
+        </div>
       </div>
       <p className="text-[13px] text-muted-foreground">Since {fmtDate(p.startDate, { day: 'numeric', month: 'long' })} · {p.goal}</p>
       <XpLevel game={game} />
@@ -73,7 +72,6 @@ export default function Progress() {
       <WeightGoal game={game} />
       <Quests game={game} />
       <Badges game={game} />
-      <PeopleBoards />
 
       <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
         {METRICS.map((m) => { const s = series[m.key]; const first = s[0]; const last = s[s.length - 1]; const delta = first && last && s.length > 1 ? last.value - first.value : null; const good = delta != null && (m.goodDown ? delta < 0 : delta > 0); return (
@@ -146,78 +144,6 @@ export default function Progress() {
   )
 }
 
-const PARTS: { k: XpPart; label: string; fx: string; color: string }[] = [
-  { k: 'training', label: 'Training', fx: 'workout', color: '#8b5cff' },
-  { k: 'food', label: 'Food', fx: 'food', color: '#33d17a' },
-  { k: 'snaps', label: 'Snaps', fx: 'photo', color: '#3db8ff' },
-  { k: 'weight', label: 'Weight', fx: 'progress', color: '#ff7a45' },
-  { k: 'quests', label: 'Quests', fx: 'medal', color: '#f5b81e' },
-  { k: 'records', label: 'Records', fx: 'crown', color: '#ff4f84' },
-]
-/** Top of Progress: XP (what you earned) next to Level (what it made you). XP is yours alone, never compared. */
-function XpLevel({ game }: { game: ReturnType<typeof useGame> }) {
-  const lv = game.level; const r = 30, c = 2 * Math.PI * r; const rt = game.rates
-  const total = Math.max(1, Object.values(game.xpParts).reduce((a, b) => a + b, 0))
-  return (
-    <div className="mt-3" data-xp-top>
-      <div className="grid grid-cols-2 gap-2">
-        <Card className="relative overflow-hidden p-3.5" data-xp-card data-xp={lv.xp}>
-          <div className="pointer-events-none absolute -right-8 -top-8 h-28 w-28 rounded-full opacity-40 blur-2xl" style={{ background: BRAND.xp.color }} />
-          <div className="relative flex items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-wider text-muted-foreground"><XpIcon size={18} />XP</div>
-          <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="num relative mt-1.5 text-[30px] font-black leading-none" style={{ color: BRAND.xp.color }}>{lv.xp.toLocaleString('en-US')}</motion.div>
-          <div className="relative mt-1 text-[12px] font-semibold"><span className="text-[var(--fuel)]">+{game.xpWeek}</span> <span className="text-muted-foreground">this week</span></div>
-          <div className="relative mt-2.5 flex h-1.5 overflow-hidden rounded-full bg-secondary" data-xp-split>
-            {PARTS.map((p) => game.xpParts[p.k] > 0 && <motion.div key={p.k} initial={{ width: 0 }} animate={{ width: `${(game.xpParts[p.k] / total) * 100}%` }} transition={{ duration: 0.7 }} style={{ background: p.color }} />)}
-          </div>
-        </Card>
-        <Card className="relative overflow-hidden p-3.5" data-level={lv.level}>
-          <div className="flex items-center justify-between">
-            <div className="text-[11.5px] font-bold uppercase tracking-wider text-muted-foreground">Level</div>
-            <span className="rounded-full px-2 py-0.5 text-[10.5px] font-bold text-white" style={{ background: BRAND.xp.gradient }} data-level-title>{game.title}</span>
-          </div>
-          <div className="mt-1.5 flex items-center gap-2.5">
-            <div className="relative grid h-[68px] w-[68px] shrink-0 place-items-center">
-              <svg viewBox="0 0 72 72" className="absolute inset-0 -rotate-90"><defs><linearGradient id="lvg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#c6b2ff" /><stop offset="1" stopColor={BRAND.xp.color} /></linearGradient></defs><circle cx="36" cy="36" r={r} fill="none" stroke="var(--secondary)" strokeWidth="7" /><motion.circle cx="36" cy="36" r={r} fill="none" stroke="url(#lvg)" strokeWidth="7" strokeLinecap="round" strokeDasharray={c} initial={{ strokeDashoffset: c }} animate={{ strokeDashoffset: c * (1 - lv.pct) }} transition={{ duration: 0.9 }} /></svg>
-              <span className="num text-[24px] font-black">{lv.level}</span>
-              <XpIcon size={20} className="absolute -bottom-0.5 -right-0.5" />
-            </div>
-            <div className="min-w-0 text-[11.5px] leading-snug text-muted-foreground"><b className="num text-[13px] text-foreground">{(lv.span - lv.into).toLocaleString('en-US')}</b> XP to level {lv.level + 1}</div>
-          </div>
-        </Card>
-      </div>
-      <Card className="mt-2 p-3" data-xp-breakdown>
-        <div className="grid grid-cols-3 gap-x-2 gap-y-2">
-          {PARTS.map((p) => (
-            <div key={p.k} className="flex min-w-0 items-center gap-1.5" data-xp-part={p.k}>
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl" style={{ background: `color-mix(in oklab, ${p.color} 16%, transparent)` }}><Fx name={p.fx as Parameters<typeof Fx>[0]['name']} size={22} /></span>
-              <div className="min-w-0"><div className="num text-[13px] font-bold leading-none">{game.xpParts[p.k].toLocaleString('en-US')}</div><div className="truncate text-[10.5px] text-muted-foreground">{p.label}</div></div>
-            </div>
-          ))}
-        </div>
-        <div className="mt-2.5 flex items-start gap-1.5 rounded-2xl bg-secondary/60 px-2.5 py-2 text-[11.5px] leading-snug text-muted-foreground" data-xp-rates>
-          <XpIcon size={15} className="mt-px" />
-          <span>Tuned to your goals: <b className="text-foreground">{rt.session} XP</b> per verified session (goal {rt.goalDays}×/week), <b className="text-foreground">{rt.kg} XP</b> per kg toward your target, {rt.food} per day on target, {rt.snap} per snap. <Flame size={11} className="inline text-[var(--move)]" /> {game.streakDays ? `${game.streakDays}-day streak` : 'No streak yet'} · best {game.streakBest || 0}</span>
-        </div>
-      </Card>
-    </div>
-  )
-}
-function Quests({ game }: { game: ReturnType<typeof useGame> }) {
-  return (
-    <>
-      <SectionTitle sub={`${game.questDone} of ${game.quests.length} this week`}>Weekly quests</SectionTitle>
-      <div className="grid grid-cols-2 gap-2">
-        {game.quests.map((q) => (
-          <Card key={q.id} className="p-3" data-quest={q.id}>
-            <div className="text-[13px] font-semibold">{q.title}</div>
-            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-secondary"><div className="h-full rounded-full bg-[var(--fuel)]" style={{ width: `${(q.progress / q.goal) * 100}%` }} /></div>
-            <div className="mt-1 flex items-center justify-between text-[11.5px] text-muted-foreground"><span>{q.progress}/{q.goal}</span><Xp value={q.xp} size={13} numClass={q.progress >= q.goal ? 'text-[var(--fuel)]' : ''} /></div>
-          </Card>
-        ))}
-      </div>
-    </>
-  )
-}
 function Badges({ game }: { game: ReturnType<typeof useGame> }) {
   return (
     <>
@@ -234,51 +160,6 @@ function Badges({ game }: { game: ReturnType<typeof useGame> }) {
     </>
   )
 }
-/** Where you stand this week in Points: against your partner, your family and every group you compete in. */
-function PeopleBoards() {
-  const boards = useBoards().filter((b) => b.competing && b.rows.length > 1)
-  const [rank, setRank] = useState<string | null>(null)
-  if (!boards.length) return (
-    <>
-      <SectionTitle sub="Points this week, Saturday to today">With your people</SectionTitle>
-      <Card className="flex items-center gap-3" onClick={() => go('together')}><Fx name="crown" size={46} /><div className="flex-1"><div className="font-semibold">Compete with someone</div><div className="text-[12.5px] text-muted-foreground">Add a partner, family or group to see who leads the week.</div></div></Card>
-    </>
-  )
-  return (
-    <>
-      <SectionTitle sub="Points this week, Saturday to today">With your people</SectionTitle>
-      <div className="space-y-2" data-rank-board>
-        {boards.map((b) => {
-          const rows = b.rows; const meRow = rows.find((r) => r.me); const me = meRow?.pts ?? 0
-          const pos = meRow ? placeIn(rows, meRow.code) : rows.length
-          const top = rows[0]?.pts ?? 0
-          const lead = rows.find((r) => !r.me && (r.pts ?? 0) >= top) ?? rows[0]
-          const max = Math.max(1, top)
-          const gap = pos === 1 ? me - Math.max(0, ...rows.filter((r) => !r.me).map((r) => r.pts ?? 0)) : top - me
-          const kind = b.kind === 'couple' ? 'Partner' : b.kind === 'family' ? 'Family' : 'Group'
-          return (
-            <Card key={b.id} className="p-3" data-board={kind.toLowerCase()} onClick={() => setRank(b.id)}>
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <div className="min-w-0"><div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{kind}</div><div className="truncate text-[14px] font-bold">{b.title}</div></div>
-                <span className={cn('num shrink-0 rounded-full px-2.5 py-1 text-[12px] font-bold', pos === 1 ? 'bg-[var(--gold)] text-black' : 'bg-secondary')}>{pos === 1 ? '1st' : `#${pos} of ${rows.length}`}</span>
-              </div>
-              {rows.slice(0, 5).map((r, i) => (
-                <div key={r.code + i} className="flex items-center gap-2 py-0.5">
-                  <span className="num w-4 text-[12px] font-bold text-muted-foreground">{i + 1}</span>
-                  <div className="min-w-0 flex-1"><div className={cn('truncate text-[13px]', r.me ? 'font-bold' : 'font-medium')}>{r.name}</div><div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-secondary"><motion.div initial={{ width: 0 }} animate={{ width: `${((r.pts ?? 0) / max) * 100}%` }} transition={{ duration: 0.6, delay: i * 0.05 }} className="h-full rounded-full" style={{ background: r.me ? 'var(--move)' : 'var(--violet)' }} /></div></div>
-                  <Pts value={r.pts} size={13} unit={false} numClass="text-[12.5px]" />
-                </div>
-              ))}
-              <div className="mt-1.5 flex items-center justify-between gap-2 text-[12px] text-muted-foreground"><span>{pos === 1 ? (gap > 0 ? `You lead by ${gap} pts. Hold it.` : 'Tied at the top. One workout breaks it.') : `${gap} pts behind ${lead?.name}. A verified session is worth it.`}</span><span className="shrink-0 font-semibold text-[var(--violet)]">Rankings ›</span></div>
-            </Card>
-          )
-        })}
-      </div>
-      <RankingDrawer open={!!rank} onClose={() => setRank(null)} boardId={rank ?? ''} onOpen={(r, kind, code) => { setRank(null); openSheet({ kind: 'person', code: r.code, ctx: { kind, code } }) }} />
-    </>
-  )
-}
-
 function StreakCalendar({ game }: { game: ReturnType<typeof useGame> }) {
   const cal = game.calendar.slice(-28)
   if (!cal.length) return null
@@ -294,21 +175,6 @@ function StreakCalendar({ game }: { game: ReturnType<typeof useGame> }) {
   )
 }
 
-function WeightGoal({ game }: { game: ReturnType<typeof useGame> }) {
-  const w = game.weight
-  if (!w?.now || !w.target || !w.start) return null
-  const total = Math.abs(w.start - w.target) || 1
-  const done = Math.max(0, Math.min(total, w.start > w.target ? w.start - w.now : w.now - w.start))
-  const left = Math.round(Math.abs(w.now - w.target) * 10) / 10
-  const pct = done / total
-  return (
-    <Card className="mt-2 p-3" data-weight-goal>
-      <div className="flex items-end justify-between"><div><div className="text-[11.5px] text-muted-foreground">Toward your target</div><div className="num text-[22px] font-bold leading-tight">{w.now}<span className="text-[12px] font-medium text-muted-foreground"> kg</span></div></div><div className="text-right text-[12px] text-muted-foreground"><div className="num font-semibold text-foreground">{w.target} kg</div>target</div></div>
-      <div className="relative mt-2 h-3 overflow-hidden rounded-full bg-secondary"><motion.div initial={{ width: 0 }} animate={{ width: `${pct * 100}%` }} transition={{ duration: 0.8 }} className="h-full rounded-full bg-[var(--fuel)]" /></div>
-      <div className="mt-1.5 flex justify-between text-[12px] text-muted-foreground"><span>Started {w.start} kg</span><span className="font-semibold text-foreground">{left <= 0 ? 'Target reached' : `${Math.round(done * 10) / 10} kg down · ${left} to go`}</span></div>
-    </Card>
-  )
-}
 
 function DeltaLine({ a, b, series }: { a: string; b: string; series: Record<Metric, { date: string; value: number }[]> }) {
   const at = (m: Metric, d: string) => { const s = series[m].filter((x) => x.date <= d); return s[s.length - 1]?.value }

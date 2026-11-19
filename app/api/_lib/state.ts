@@ -8,7 +8,7 @@ const COLS: [string, string][] = [
 ]
 
 export type Entry = { v: unknown; t: string; d?: string }
-export type Bag = { id: string; path: string; root: Record<string, any>; code: string; state: Record<string, Entry> }
+export type Bag = { id: string; path: string; root: Record<string, any>; code: string; state: Record<string, Entry>; /** set when a write changed something a share is derived from */ dirty?: boolean }
 
 export function rootPath(id: string) {
   return id.startsWith('legacy:') ? `legacy/${id.slice(7)}` : `users/${id}`
@@ -49,6 +49,7 @@ export async function loadBag(id: string): Promise<Bag> {
 
 export async function putKey(bag: Bag, k: string, v: unknown, by = 'coach') {
   const now = new Date().toISOString()
+  if (/^(day|body|plan|session):/.test(k) || k === 'profile') bag.dirty = true
   if (v == null) delete bag.state[k]
   else bag.state[k] = { v, t: now, d: by }
   const where = locate(k)

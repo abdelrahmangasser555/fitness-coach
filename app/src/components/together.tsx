@@ -17,6 +17,7 @@ import { go, toast } from '@/lib/app'
 import { locOn } from '@/lib/live'
 import { acceptRequest, declineRequest, myCodeSync, type Req, type Share } from '@/lib/together'
 import { canonCode } from '@/lib/crypto'
+import { today } from '@/lib/model'
 import { spaceBlobUrl, spaceSync } from '@/lib/spaces'
 import { openViewer } from '@/lib/viewer'
 import { addDays } from '@/lib/logic'
@@ -59,7 +60,7 @@ export function CoupleBoard({ me, partner, myAvatar }: { me: Share; partner: Sha
           {f ? (<>
             <div className="num text-[17px] font-extrabold leading-none">{f.kcal.toLocaleString()}<span className="text-[11px] font-medium text-muted-foreground"> / {f.target.toLocaleString()}</span></div>
             <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-secondary"><motion.div initial={{ width: 0 }} animate={{ width: `${Math.min(100, (f.kcal / Math.max(1, f.target)) * 100)}%` }} className="h-full rounded-full" style={{ background: f.kcal > f.target * 1.05 ? 'var(--gold)' : isMe ? 'var(--move)' : 'var(--violet)' }} /></div>
-            <div className="mt-1 text-[10.5px] text-muted-foreground">kcal today · {f.protein}/{f.proteinTarget} g protein</div>
+            <div className="mt-1 text-[10.5px] text-muted-foreground">{s.date && s.date !== today() ? `kcal on ${new Date(`${s.date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short' })}` : 'kcal today'} · {f.protein}/{f.proteinTarget} g protein</div>
           </>) : <div className="flex justify-center"><Locked what="Food" compact /></div>}
         </div>
       </div>

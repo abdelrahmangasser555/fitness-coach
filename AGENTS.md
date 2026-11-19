@@ -569,3 +569,14 @@ New files: `app/src/lib/{peers,coachchat,media,today-workout}.ts`, `app/src/comp
   * `scripts/rules.test.mjs` (message placeholder or delete by the sender only, reactions owner-only, location off by default); run it with `RULES_PORT=<port>`.
   * `scripts/verify_round8.mjs` (15 Playwright checks at 390×844 against the emulator stack). Note: background Playwright pages don't run animation frames, so call `page.bringToFront()` before driving a page.
   * Screens are in `screenshots/r8-*.png`.
+
+## Round 9 status (19 Nov 2026) — device photo pickers
+
+* **`components/photo-pick.tsx`:** `usePhotoInputs({ multiple, onFiles })` gives two hidden inputs. The camera one is `accept="image/*" capture="environment"`, which opens the camera directly. The gallery one is `accept="image/*"` with no capture, which opens the phone's photo picker; `multiple` is optional. `usePhotoSource(onFile, title)` adds a "Take photo / Gallery" drawer for single pictures. Don't use one input with `multiple` and no camera option: Android then opens the Files / Drive browser.
+* **Memories (`screens/Memories.tsx`):**
+  * The form has Take photo + Gallery buttons, and the gallery lets you pick several at once (up to 10). Previews can be removed before saving; each one shows its own upload ring and there's an overall progress bar.
+  * Photos are resized by `prepImage` and uploaded to the space's S3 media through the existing `uploadMedia` flow (no new function).
+  * Each memory shows a WhatsApp-style grid: 1, 2, 3 = tall + 2, or 4+ = 2×2 with "+N". Tapping opens the viewer, which swipes through all of them.
+  * The memory shape (`photos: Media[]`) didn't change, so the rules didn't either.
+* **Group / family pictures:** `ImagePick`, the family create form and `FamilyPic` use `usePhotoSource`. They're still stored as the small square JPEG data URL (`groupImage`, ≤10 KB) on the space doc.
+* **Tests:** `scripts/verify_round9.mjs` (5 checks). Screens are in `screenshots/r9-*.png`.

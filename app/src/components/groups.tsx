@@ -1,6 +1,7 @@
 // Groups & rankings UI: group pictures, tier emblems (C/B/A visual, S lettered), podium + leaderboard with position badges,
 // invite (link + QR), and every sheet the Home "+" button and the context wheel open.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { usePhotoSource } from '@/components/photo-pick'
+import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Camera, Check, ChevronRight, Copy, Crown, ImagePlus, LogOut, QrCode, Share2, Shield, ShieldOff, Swords, Trash2, UserMinus, Users, X } from 'lucide-react'
 import qrcode from 'qrcode-generator'
@@ -166,16 +167,17 @@ function InviteSheetBody({ type, code }: { type: 'g' | 'f'; code: string }) {
 
 // ---------------- create / join forms (also used by onboarding and the invite page) ----------------
 export function ImagePick({ value, icon, onImage, onIcon }: { value?: string | null; icon: GroupIcon; onImage: (d: string | null) => void; onIcon: (i: GroupIcon) => void }) {
-  const ref = useRef<HTMLInputElement>(null); const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const src = usePhotoSource(async (f) => { setBusy(true); try { onImage(await groupImage(f)) } catch (x) { toast((x as Error).message) } finally { setBusy(false) } }, 'Group picture')
   return (
     <div>
       <div className="flex items-center gap-3">
-        <button onClick={() => ref.current?.click()} className="relative" data-group-image-pick aria-label="Upload group picture">
+        <button onClick={src.open} className="relative" data-group-image-pick aria-label="Upload group picture">
           <GroupPic g={{ image: value ?? undefined, icon }} size={76} view={false} />
           <span className="absolute -bottom-1 -right-1 grid h-7 w-7 place-items-center rounded-full bg-[var(--move)] text-white ring-2 ring-popover">{busy ? <span className="h-3 w-3 animate-spin rounded-full border-2 border-white border-t-transparent" /> : <Camera size={14} />}</span>
         </button>
         <div className="text-[12.5px] text-muted-foreground">Upload a picture, or pick one of ours.{value && <button className="ml-1 font-semibold text-[var(--move)]" onClick={() => onImage(null)}>Remove picture</button>}</div>
-        <input ref={ref} type="file" accept="image/*" hidden data-group-image-input onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; setBusy(true); try { onImage(await groupImage(f)) } catch (x) { toast((x as Error).message) } finally { setBusy(false) } }} />
+        {src.node}
       </div>
       <div className="no-scrollbar -mx-1 mt-2 flex gap-1.5 overflow-x-auto px-1 pb-1">
         {GROUP_ICONS.map((n) => <button key={n} onClick={() => { onIcon(n); onImage(null) }} data-group-icon={n} className={cn('shrink-0 rounded-full p-0.5', !value && icon === n ? 'ring-2 ring-[var(--move)]' : 'opacity-80')}><img src={groupIconSrc(n, 48)} alt={n} className="h-12 w-12 rounded-full" /></button>)}
@@ -286,11 +288,12 @@ function AddMenu() {
 function CreateFamilyBody() {
   const p = useProfile(); const [name, setName] = useState(''); const [image, setImage] = useState<string | null>(null); const [busy, setBusy] = useState(false)
   const [points, setPoints] = useState<PointsConfig>(defaultPoints()); const [pOpen, setPOpen] = useState(false)
+  const famSrc = usePhotoSource(async (f) => { try { setImage(await groupImage(f)) } catch (x) { toast((x as Error).message) } }, 'Family photo')
   return (
     <div className="pb-2">
       <div className="flex items-center gap-3">{image ? <img src={image} alt="" className="h-20 w-20 rounded-full object-cover" /> : <img src={charSrc('family')} className="h-20 w-20 object-contain" alt="" />}<p className="text-[13px] text-muted-foreground">Everyone keeps their own coach and privacy. You’ll get a link and QR to invite them.</p></div>
       <Label>Family name</Label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder={`${first(p?.name)} family`} />
-      <label className="mt-2 flex items-center gap-2 text-[13px] font-semibold"><Camera size={15} /> Family photo<input type="file" accept="image/*" hidden data-family-create-image onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setImage(await groupImage(f)) }} /></label>
+      <button type="button" onClick={famSrc.open} data-family-create-photo className="mt-2 flex items-center gap-2 rounded-full bg-secondary px-3.5 py-2 text-[13px] font-semibold ring-1 ring-border"><Camera size={15} className="text-[var(--move)]" /> {image ? 'Change family photo' : 'Add family photo'}</button>{famSrc.node}
       <PointsPreview cfg={points} onOpen={() => setPOpen(true)} sub="What the family competes on · anyone in it can change it" />
       <PointsDrawer open={pOpen} onClose={() => setPOpen(false)} initial={points} title={name.trim() || 'Your family'} saveLabel="Use these points" onSave={(c) => setPoints(c)} />
       <Button className="mt-3 w-full" variant="move" disabled={busy} onClick={async () => { setBusy(true); try { await createFamily(name, image, points); setCtx('family'); const code = familyCodeNow(); toast('Family created 🎉'); if (code) openCtx({ kind: 'invite', type: 'f', code }); else closeCtx() } catch (e) { toast((e as Error).message) } finally { setBusy(false) } }}><Users size={16} /> Create family</Button>
@@ -354,13 +357,13 @@ function EditGroup({ g, onDone }: { g: GroupView; onDone: () => void }) {
   )
 }
 function FamilyPic({ image, name, size, owner }: { image?: string; name: string; size: number; owner?: boolean }) {
-  const ref = useRef<HTMLInputElement>(null)
+  const src = usePhotoSource(async (f) => { try { await setFamilyImage(await groupImage(f)); toast('Family photo updated') } catch (err) { toast((err as Error).message) } }, 'Family photo')
   const open = (e: React.MouseEvent) => { if (!image) return; e.stopPropagation(); openViewer([{ full: image, name, at: 'Family' }], 0, (e.currentTarget as HTMLElement).getBoundingClientRect()) }
   return (
     <span className="relative inline-flex shrink-0">
       {image ? <button type="button" data-family-image onClick={open} aria-label="Family photo"><img src={image} alt="" className="rounded-full object-cover" style={{ width: size, height: size }} /></button> : <img src={charSrc('family')} alt="" className="object-contain" style={{ width: size, height: size }} />}
-      {owner && <button type="button" aria-label="Change family photo" data-family-image-pick onClick={() => ref.current?.click()} className="absolute -bottom-1 -right-1 grid h-6 w-6 place-items-center rounded-full bg-secondary ring-1 ring-border"><Camera size={12} /></button>}
-      <input ref={ref} type="file" accept="image/*" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { await setFamilyImage(await groupImage(f)); toast('Family photo updated') } catch (err) { toast((err as Error).message) } }} />
+      {owner && <button type="button" aria-label="Change family photo" data-family-image-pick onClick={(e) => { e.stopPropagation(); src.open() }} className="absolute -bottom-1 -right-1 grid h-6 w-6 place-items-center rounded-full bg-secondary ring-1 ring-border"><Camera size={12} /></button>}
+      {src.node}
     </span>
   )
 }

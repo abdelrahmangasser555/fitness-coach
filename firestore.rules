@@ -11,19 +11,25 @@ service cloud.firestore {
       return prof().get('privacy', {}).get(mode, {});
     }
     function hidden(field) { return !request.resource.data.keys().hasAny([field]); }
-    function allowed(mode, field, def) { return priv(mode).get(field, def) == true; }
+    // A per-space override (profile.privacy.spaces[spaceDocId]) wins over the default for that kind of space.
+    function allowed(mode, sid, field, def) {
+      return prof().get('privacy', {}).get('spaces', {}).get(sid, {}).get(field, priv(mode).get(field, def)) == true;
+    }
     function cardPath(code) { return /databases/$(database)/documents/cards/$(code); }
     function cardUid(code) {
       return exists(cardPath(code)) ? get(cardPath(code)).data.get('uid', '') : '';
     }
     function includesUid(ids) { return ids is list && uid() in ids; }
-    function shareOk(mode) {
-      return (hidden('streaks') || allowed(mode, 'streaks', true))
-        && (hidden('gym') || allowed(mode, 'gym', true))
-        && (hidden('food') || allowed(mode, 'food', mode == 'couple'))
-        && (hidden('location') || allowed(mode, 'location', mode == 'couple'))
-        && (hidden('snaps') || allowed(mode, 'snaps', false))
-        && (hidden('weight') || allowed(mode, 'weight', false));
+    // Points are always shared (they are the competition); pictures only with their own toggle.
+    function shareOk(mode, sid) {
+      return (hidden('streaks') || allowed(mode, sid, 'streaks', true))
+        && (hidden('gym') || allowed(mode, sid, 'gym', true))
+        && (hidden('food') || allowed(mode, sid, 'food', mode == 'couple'))
+        && (hidden('location') || allowed(mode, sid, 'location', mode == 'couple'))
+        && (hidden('snaps') || allowed(mode, sid, 'snaps', false))
+        && (hidden('snapPics') || allowed(mode, sid, 'snaps', false))
+        && (hidden('foodPics') || allowed(mode, sid, 'foodPhotos', false))
+        && (hidden('weight') || allowed(mode, sid, 'weight', false));
     }
 
     match /users/{userId} {
@@ -86,7 +92,7 @@ service cloud.firestore {
         }
         allow read: if signedIn() && includesUid(members());
         allow create, update: if signedIn() && includesUid(members())
-          && request.resource.data.uid == uid() && shareOk('couple');
+          && request.resource.data.uid == uid() && shareOk('couple', id);
         allow delete: if false;
       }
     }
@@ -102,6 +108,9 @@ service cloud.firestore {
           && request.resource.data.ownerUid == resource.data.ownerUid
           && request.resource.data.memberUids == resource.data.memberUids
           && request.resource.data.get('kickedUids', []) == resource.data.get('kickedUids', []))
+        // any member may change the family's points system, and nothing else
+        || (uid() in resource.data.memberUids
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['points']))
         || (!(uid() in resource.data.get('kickedUids', []))
           && !(uid() in resource.data.memberUids)
           && request.resource.data.memberUids.hasAll(resource.data.memberUids)
@@ -109,19 +118,21 @@ service cloud.firestore {
           && request.resource.data.ownerUid == resource.data.ownerUid
           && request.resource.data.name == resource.data.name
           && request.resource.data.get('image', null) == resource.data.get('image', null)
+          && request.resource.data.get('points', null) == resource.data.get('points', null)
           && request.resource.data.get('kickedUids', []) == resource.data.get('kickedUids', []))
         || (uid() in resource.data.memberUids
           && !(uid() in request.resource.data.memberUids)
           && request.resource.data.memberUids.hasAll(resource.data.memberUids.removeAll([uid()]))
           && request.resource.data.ownerUid == resource.data.ownerUid
           && request.resource.data.name == resource.data.name
-          && request.resource.data.get('image', null) == resource.data.get('image', null))
+          && request.resource.data.get('image', null) == resource.data.get('image', null)
+          && request.resource.data.get('points', null) == resource.data.get('points', null))
       );
       match /shares/{sid} {
         function members() { return membersAt(/databases/$(database)/documents/families/$(code)); }
         allow read: if signedIn() && includesUid(members());
         allow create, update: if signedIn() && includesUid(members())
-          && request.resource.data.uid == uid() && shareOk('family');
+          && request.resource.data.uid == uid() && shareOk('family', code);
         allow delete: if false;
       }
       match /memories/{mid} {
@@ -144,6 +155,7 @@ service cloud.firestore {
           && request.resource.data.by == resource.data.by
           && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.get('adminUids', []) == resource.data.get('adminUids', [])
+          && request.resource.data.get('points', null) == resource.data.get('points', null)
           && request.resource.data.get('kickedUids', []) == resource.data.get('kickedUids', []);
       }
       allow get: if signedIn();
@@ -185,7 +197,7 @@ service cloud.firestore {
         function parent() { return docAt(/databases/$(database)/documents/groups/$(code)); }
         allow read: if signedIn() && includesUid(parent().get('memberUids', []));
         allow create, update: if signedIn() && includesUid(parent().get('memberUids', []))
-          && request.resource.data.uid == uid() && shareOk('group');
+          && request.resource.data.uid == uid() && shareOk('group', code);
         allow delete: if false;
       }
     }

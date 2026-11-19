@@ -1,8 +1,9 @@
-// Drawer for a partner or family member. Flat, solid surfaces only (no gradients): who they are and what they're doing,
-// streaks, a 5-week training calendar, the last messages between you, and Chat / Kiss / Nudge.
-import { useState } from 'react'
+// Drawer for a partner, family or group member: who they are and what they're doing, Chat / Nudge (/ Kiss),
+// their Points in this space with a day-by-day log of how they earned them (food and snap pictures only when they
+// share them), streaks, a 5-week training calendar and the last messages between you.
+import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { MessageCircle, Camera, Heart, ChevronRight, Check, Mic, Image as ImageIcon, Video } from 'lucide-react'
+import { MessageCircle, Heart, ChevronRight, Check, Mic, Image as ImageIcon, Video, Hand, Lock, EyeOff } from 'lucide-react'
 import { Sheet } from './ui'
 import { Fx, type FxName } from './fx'
 import { PeerAvatar, trainingOf, useHdAvatar, useNow } from './peer-avatar'
@@ -11,27 +12,37 @@ import { openViewer } from '@/lib/viewer'
 import { coachLabel, cn } from '@/lib/utils'
 import { feedback } from '@/lib/feedback'
 import { sendKiss, sendNudge, usePeer, useThread, type Msg } from '@/lib/peers'
-import type { Share } from '@/lib/together'
+import { coupleSpaceSync, spaceBlobUrl, spaceSync, type Share, type SharedPic, type Space } from '@/lib/together'
+import { useBoards, placeIn, type BoardKind } from '@/lib/boards'
+import { itemOf, type PointEvent } from '@/lib/points'
+import { canonCode } from '@/lib/crypto'
+import { Pts, PointsIcon } from './currency'
+import type { ViewImage } from '@/lib/viewer'
 
 const LOC: Record<string, [FxName, string]> = { home: ['home', 'At home'], office: ['office', 'At the office'], out: ['out', 'Out'] }
 const hm = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '')
 const ago = (iso: string) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'now' : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d` }
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
-export function PersonSheet({ code, onClose }: { code: string | null; onClose: () => void }) {
-  const peer = usePeer(code); const th = useThread(code); const s = peer?.share; const hd = useHdAvatar(s)
+export function PersonSheet({ code, ctx, onClose }: { code: string | null; ctx?: { kind: BoardKind; code: string }; onClose: () => void }) {
+  const peer = usePeer(code); const th = useThread(code)
+  const boards = useBoards()
+  // the space this drawer is about: the one it was opened from, else the closest link (partner, family, group)
+  const board = (ctx && boards.find((b) => b.kind === ctx.kind && canonCode(b.code) === canonCode(ctx.code))) || boards.find((b) => b.rows.some((r) => !r.me && code && canonCode(r.code) === canonCode(code)))
+  const row = board?.rows.find((r) => code && canonCode(r.code) === canonCode(code))
+  const s = row?.share ?? peer?.share; const hd = useHdAvatar(s)
   const [burst, setBurst] = useState(0); const [busy, setBusy] = useState<string | null>(null)
   const tr = trainingOf(s); const now = useNow(tr ? 1000 : 60_000)
   const first = (peer?.name || 'them').split(' ')[0]; const accent = peer?.couple ? 'var(--move)' : 'var(--violet)'
   const canChat = !!(peer?.couple || peer?.family || peer?.group)
   const act = async (k: 'kiss' | 'nudge') => {
     if (!peer || busy) return; setBusy(k)
-    try { if (k === 'kiss') { await sendKiss(peer.code); setBurst((b) => b + 1); feedback('kiss'); toast(`Kiss sent to ${first} 💋`) } else { await sendNudge(peer.code); feedback('nudge'); toast(`${first} got a nudge to snap 📸`) } }
+    try { if (k === 'kiss') { await sendKiss(peer.code); setBurst((b) => b + 1); feedback('kiss'); toast(`Kiss sent to ${first} 💋`) } else { await sendNudge(peer.code); feedback('nudge'); toast(`${first} got a nudge from you 👋`) } }
     catch (e) { feedback('error'); toast((e as Error).message) } finally { setBusy(null) }
   }
   const chat = () => { if (!peer) return; onClose(); go(`dm?c=${encodeURIComponent(peer.code)}`) }
   return (
-    <Sheet open={!!code && !!peer} onClose={onClose} tall title={<span className="text-[15px] font-semibold text-muted-foreground">{peer?.couple ? 'Your partner' : peer?.family ? 'Family' : 'Group'}</span>}>
+    <Sheet open={!!code && !!peer} onClose={onClose} tall title={<span className="text-[15px] font-semibold text-muted-foreground">{board ? (board.kind === 'couple' ? 'Your partner' : board.title) : peer?.couple ? 'Your partner' : peer?.family ? 'Family' : 'Group'}</span>}>
       {peer && <div className="relative pb-3" data-person-sheet={peer.name}>
         {/* who + now */}
         <div className="flex items-center gap-4">
@@ -58,10 +69,11 @@ export function PersonSheet({ code, onClose }: { code: string | null; onClose: (
             <motion.span animate={{ scale: [1, 1.18, 1] }} transition={{ repeat: Infinity, duration: 1.2 }}><Heart size={22} fill="currentColor" /></motion.span>Kiss
           </motion.button>}
           <motion.button whileTap={{ scale: 0.95 }} data-person-nudge disabled={busy === 'nudge'} onClick={() => act('nudge')} className="flex h-[72px] flex-col items-center justify-center gap-1 rounded-[20px] bg-secondary font-bold">
-            <Camera size={22} />Nudge to snap
+            <motion.span animate={busy === 'nudge' ? { rotate: [0, -20, 20, -10, 0] } : {}} transition={{ duration: 0.6 }}><Hand size={22} /></motion.span>Nudge
           </motion.button>
         </div>}
 
+        {board && row && <PointsPanel s={s} name={first} pts={row.pts} place={placeIn(board.rows, row.code)} of={board.rows.length} title={board.kind === 'couple' ? 'you two' : board.title} sp={board.kind === 'couple' ? coupleSpaceSync() : board.kind === 'family' ? spaceSync('circle', board.code) : spaceSync('group', board.code)} />}
         <Streaks s={s} />
         <MonthDots s={s} name={first} />
         <Recent msgs={th.msgs} me={th.me} name={first} onOpen={chat} />
@@ -71,7 +83,7 @@ export function PersonSheet({ code, onClose }: { code: string | null; onClose: (
   )
 }
 
-/** Three streak tiles + this week's points as a solid segmented bar. */
+/** Three streak tiles. */
 function Streaks({ s }: { s?: Share }) {
   const st = s?.streaks
   if (!st) return <div className="mt-5 rounded-[22px] bg-secondary/60 p-4 text-center text-[13px] text-muted-foreground">They don’t share streaks.</div>
@@ -80,7 +92,6 @@ function Streaks({ s }: { s?: Share }) {
     ['photo', st.snap.days, 'day snap streak', st.snap.best, st.snap.doneToday, 'var(--violet)'],
     ['food', st.food.weeks, 'week food streak', st.food.best, false, 'var(--fuel)'],
   ]
-  const w = st.week; const max = Math.max(21 + 7 + 7, w.score)
   return (
     <section className="mt-5" data-person-streaks>
       <div className="mb-2 flex items-baseline justify-between px-1"><span className="text-[15px] font-bold">Streaks</span>{st.gym.atRisk && <span className="text-[12px] font-semibold text-[var(--gold)]">Gym streak at risk today</span>}</div>
@@ -91,13 +102,6 @@ function Streaks({ s }: { s?: Share }) {
           <div className="mt-1 text-[11.5px] leading-tight text-muted-foreground">{l}</div>
           <div className="mt-1.5 text-[10.5px] font-semibold text-muted-foreground">Best {best}</div>
         </div>))}
-      </div>
-      <div className="mt-2 rounded-[20px] bg-secondary p-3">
-        <div className="flex items-baseline justify-between"><span className="text-[13px] font-semibold">This week</span><span className="num text-[20px] font-extrabold">{w.score}<span className="ml-1 text-[12px] font-semibold text-muted-foreground">pts</span></span></div>
-        <div className="mt-2 flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-background/60">
-          <span style={{ width: `${(w.gym * 3 / max) * 100}%`, background: 'var(--move)' }} /><span style={{ width: `${(w.snap / max) * 100}%`, background: 'var(--violet)' }} /><span style={{ width: `${(w.food / max) * 100}%`, background: 'var(--fuel)' }} />
-        </div>
-        <div className="mt-1.5 flex gap-3 text-[11px] text-muted-foreground"><span><b className="num text-foreground">{w.gym}</b> gym</span><span><b className="num text-foreground">{w.snap}</b> snaps</span><span><b className="num text-foreground">{w.food}</b> food days</span></div>
       </div>
     </section>
   )
@@ -134,8 +138,8 @@ function MonthDots({ s, name }: { s?: Share; name: string }) {
 
 function Recent({ msgs, me, name, onOpen }: { msgs: Msg[]; me: string; name: string; onOpen: () => void }) {
   const last = msgs.slice(-4).reverse()
-  const icon = (m: Msg) => m.kind === 'kiss' ? <Heart size={13} fill="currentColor" className="text-[#ff4f84]" /> : m.kind === 'nudge' ? <Camera size={13} /> : m.media?.kind === 'voice' ? <Mic size={13} /> : m.media?.kind === 'video' ? <Video size={13} /> : m.media ? <ImageIcon size={13} /> : null
-  const text = (m: Msg) => m.kind === 'kiss' ? 'Kiss' : m.kind === 'nudge' ? 'Nudge to snap' : m.text || (m.media?.kind === 'voice' ? 'Voice note' : m.media?.kind === 'video' ? 'Video' : 'Photo')
+  const icon = (m: Msg) => m.kind === 'kiss' ? <Heart size={13} fill="currentColor" className="text-[#ff4f84]" /> : m.kind === 'nudge' ? <Hand size={13} /> : m.media?.kind === 'voice' ? <Mic size={13} /> : m.media?.kind === 'video' ? <Video size={13} /> : m.media ? <ImageIcon size={13} /> : null
+  const text = (m: Msg) => m.kind === 'kiss' ? 'Kiss' : m.kind === 'nudge' ? 'Nudge' : m.text || (m.media?.kind === 'voice' ? 'Voice note' : m.media?.kind === 'video' ? 'Video' : 'Photo')
   return (
     <section className="mt-5" data-person-recent>
       <div className="mb-2 flex items-baseline justify-between px-1"><span className="text-[15px] font-bold">Recent messages</span><button onClick={onOpen} className="flex items-center text-[12.5px] font-semibold text-muted-foreground">Open chat<ChevronRight size={15} /></button></div>
@@ -146,6 +150,80 @@ function Recent({ msgs, me, name, onOpen }: { msgs: Msg[]; me: string; name: str
             <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[13.5px]">{icon(m)}<span className="truncate" dir="auto">{text(m)}</span></span>
             <span className="shrink-0 text-[11px] text-muted-foreground">{ago(m.at)}</span>
           </button>) })}</div>}
+    </section>
+  )
+}
+
+const dayLabel = (d: string) => {
+  const t = iso(new Date()); const y = new Date(); y.setDate(y.getDate() - 1)
+  if (d === t) return 'Today'; if (d === iso(y)) return 'Yesterday'
+  return new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+}
+function useSpaceImg(sp: Space | undefined, pic?: SharedPic) {
+  const [url, setUrl] = useState<string>()
+  const k = pic?.img?.chunks?.join('|')
+  useEffect(() => { let live = true; setUrl(undefined); if (pic?.img?.chunks?.length && sp) spaceBlobUrl(sp, pic.img.chunks).then((u) => live && setUrl(u)).catch(() => {}); return () => { live = false } }, [k, !!sp])
+  return url
+}
+function PicTile({ sp, pic, all, index, label }: { sp?: Space; pic: SharedPic; all: SharedPic[]; index: number; label: string }) {
+  const url = useSpaceImg(sp, pic)
+  const open = async (e: React.MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    const items: ViewImage[] = await Promise.all(all.map(async (x) => ({ full: sp ? await spaceBlobUrl(sp, x.img.chunks).catch(() => undefined) : undefined, name: x.t || label, at: x.d })))
+    openViewer(items, index, r)
+  }
+  return (
+    <button type="button" onClick={open} data-log-pic className="relative h-16 w-16 shrink-0 overflow-hidden rounded-2xl bg-secondary ring-1 ring-border">
+      {url ? <img src={url} alt={pic.t || label} className="h-full w-full object-cover" draggable={false} /> : <span className="shimmer absolute inset-0" />}
+      {pic.k ? <span className="num absolute inset-x-0 bottom-0 bg-black/55 px-1 py-0.5 text-center text-[9.5px] font-semibold text-white">{Math.round(pic.k)} kcal</span> : null}
+    </button>
+  )
+}
+function HiddenTile({ what }: { what: string }) {
+  return <div data-log-hidden className="flex h-16 shrink-0 items-center gap-2 rounded-2xl bg-secondary/70 px-3 text-[11.5px] text-muted-foreground ring-1 ring-dashed ring-border"><EyeOff size={15} />{what} hidden</div>
+}
+/** Points in this space: totals, place, and a log by day of how they were earned. */
+function PointsPanel({ s, name, pts, place, of, title, sp }: { s?: Share; name: string; pts: number | null; place: number; of: number; title: string; sp?: Space }) {
+  const log: PointEvent[] = s?.points?.log ?? []
+  const days = [...new Set(log.map((e) => e.d))].sort((a, b) => b.localeCompare(a)).slice(0, 10)
+  const food = Object.values(s?.foodPics ?? {}); const snaps = s?.snapPics ?? {}
+  const showFood = !!s?.shares?.foodPhotos; const showSnaps = !!s?.shares?.snaps
+  return (
+    <section className="mt-5" data-person-points>
+      <div className="relative overflow-hidden rounded-[24px] p-4 text-black" style={{ background: 'linear-gradient(135deg,#fff1b0,#f5b81e 55%,#e08a00)' }}>
+        <div className="absolute -right-5 -top-5 opacity-25"><PointsIcon size={110} /></div>
+        <div className="text-[11.5px] font-bold uppercase tracking-wider opacity-70">Points with {title}</div>
+        <div className="mt-1 flex items-end gap-4">
+          <div><div className="num text-[34px] font-black leading-none" data-person-week-points>{pts ?? '—'}</div><div className="text-[11.5px] font-semibold opacity-70">this week</div></div>
+          <div><div className="num text-[22px] font-extrabold leading-none">{s?.points?.month ?? '—'}</div><div className="text-[11.5px] font-semibold opacity-70">this month</div></div>
+          {place > 0 && of > 1 && <div className="ml-auto rounded-full bg-black/80 px-3 py-1 text-[13px] font-extrabold text-[#ffd966]">#{place} of {of}</div>}
+        </div>
+      </div>
+      <div className="mb-2 mt-4 flex items-baseline justify-between px-1"><span className="text-[15px] font-bold">How {name} earned them</span><span className="text-[11.5px] text-muted-foreground">last {days.length || 0} active days</span></div>
+      {!log.length ? <div className="rounded-[20px] bg-secondary/60 p-4 text-center text-[13px] text-muted-foreground" data-points-log-empty>{s?.points ? `No points yet this stretch. A verified workout gets ${name} on the board.` : `${name}’s app hasn’t published points yet.`}</div> : (
+        <div className="space-y-2" data-points-log>
+          {days.map((d) => {
+            const ev = log.filter((e) => e.d === d); const total = ev.reduce((a, e) => a + e.p, 0)
+            const dayFood = food.filter((f) => f.d === d); const snap = snaps[d]
+            const ate = ev.some((e) => e.k === 'eatDay'); const snapped = ev.some((e) => e.k === 'snapDay')
+            return (
+              <div key={d} className="rounded-[20px] bg-secondary/55 p-3" data-log-day={d}>
+                <div className="flex items-center justify-between"><span className="text-[13px] font-bold">{dayLabel(d)}</span><Pts value={total} sign size={14} numClass="text-[13.5px]" /></div>
+                <div className="mt-1.5 space-y-1">{ev.map((e, i) => { const it = itemOf(e.k); return (
+                  <div key={i} className="flex items-center gap-2 text-[12.5px]" data-log-event={e.k}>
+                    <span className="grid h-7 w-7 place-items-center rounded-full" style={{ background: `color-mix(in oklab, ${it.color} 18%, transparent)` }}><Fx name={it.fx as FxName} size={18} /></span>
+                    <span className="min-w-0 flex-1 truncate"><b className="font-semibold">{it.title}</b>{e.n && <span className="text-muted-foreground"> · {e.n}</span>}</span>
+                    <span className="num font-bold" style={{ color: it.color }}>+{e.p}</span>
+                  </div>) })}</div>
+                {(ate || snapped) && (
+                  <div className="no-scrollbar -mx-1 mt-2 flex gap-1.5 overflow-x-auto px-1">
+                    {ate && (showFood ? dayFood.map((f, i) => <PicTile key={i} sp={sp} pic={f} all={dayFood} index={i} label="Food" />) : <HiddenTile what="Food photos" />)}
+                    {snapped && (showSnaps ? (snap ? <PicTile sp={sp} pic={snap} all={[snap]} index={0} label="Body snap" /> : null) : <HiddenTile what="Snap" />)}
+                  </div>)}
+              </div>)
+          })}
+        </div>)}
+      {(!showFood || !showSnaps) && log.length > 0 && <p className="mt-2 flex items-center justify-center gap-1 text-[11px] text-muted-foreground"><Lock size={11} />{name} keeps {!showFood && !showSnaps ? 'food photos and snaps' : !showFood ? 'food photos' : 'snaps'} private here. You still see the points.</p>}
     </section>
   )
 }

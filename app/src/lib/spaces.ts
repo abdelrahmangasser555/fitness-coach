@@ -91,7 +91,7 @@ export async function space(label: string, secret: string): Promise<Space> {
   let ready!: () => void
   const sp: Space = { id, label, secret, kind, docId, entries: {}, top: '', ready: new Promise<void>((r) => { ready = r }), reload: async () => { await sp.ready }, resub: () => {} }
   spaces.set(id, sp)
-  let pending = kind === 'thread' ? 4 : kind === 'family' || kind === 'group' ? 3 : 1
+  let pending = kind === 'thread' ? 4 : kind === 'family' || kind === 'group' ? 3 : kind === 'couple' ? 2 : 1
   const arm = () => { if (pending > 0 && --pending === 0) ready() }
   // A listener that the rules refuse (the thread doc doesn't exist yet, or we haven't joined the
   // family/group yet) dies for good in the Firestore SDK. Keep retrying with backoff, and restart
@@ -119,6 +119,8 @@ export async function space(label: string, secret: string): Promise<Space> {
   } else if (kind === 'inbox') {
     live((onErr) => onSnapshot(subcol(sp, 'requests'), (qs) => rebuild('req:', qs, (d) => strip(d), (d, id) => `req:${(d.from as string) || id}`), () => onErr()))
   } else if (kind === 'couple') {
+    // the parent doc carries the couple's points system; `exists` tells the app the pair is set up
+    live((onErr) => onSnapshot(parentRef(sp), (s) => { setEntry(sp, 'exists', s.exists() || null); setEntry(sp, 'points', s.data()?.points ?? null); emit(); arm() }, () => onErr()))
     live((onErr) => onSnapshot(subcol(sp, 'shares'), (qs) => rebuild('share:', qs, (d) => strip(d), (d, id) => `share:${(d.code as string) || id}`), () => onErr()))
   } else if (kind === 'family' || kind === 'group') {
     live((onErr) => onSnapshot(parentRef(sp), (s) => {
@@ -131,6 +133,7 @@ export async function space(label: string, secret: string): Promise<Space> {
         setEntry(sp, 'meta', s.exists() ? { name: d.name, desc: d.desc || '', tier: d.tier, icon: d.icon, by: d.by, createdAt: d.createdAt, size: d.size } : null, d.createdAt || '')
         if (s.exists()) setEntry(sp, 'image', d.image ?? null, d.createdAt || '')
       }
+      setEntry(sp, 'points', s.exists() ? d.points ?? null : null)
       emit(); arm()
     }, () => onErr()))
     live((onErr) => onSnapshot(subcol(sp, 'shares'), (qs) => rebuild('share:', qs, (d) => strip(d), (d, id) => `share:${(d.code as string) || id}`), () => onErr()))
@@ -170,6 +173,10 @@ export async function putSpace(sp: Space, k: string, v: unknown) {
   } else if (sp.kind === 'couple' && k.startsWith('share:')) {
     await ensureCouple(sp)
     await writeShare(doc(db, 'couples', sp.docId, 'shares', canonCode(k.slice(6))), k.slice(6), v, uid)
+  } else if ((sp.kind === 'couple' || sp.kind === 'family' || sp.kind === 'group') && k === 'points') {
+    // couple: either partner · family: any member · group: admins only (firestore.rules)
+    if (sp.kind === 'couple') await ensureCouple(sp)
+    await updateDoc(parentRef(sp), { points: docData(v as object) })
   } else if ((sp.kind === 'family' || sp.kind === 'group') && k === 'meta') {
     await writeMeta(sp, v as Record<string, unknown>, uid)
   } else if ((sp.kind === 'group' || sp.kind === 'family') && k === 'image') {
@@ -209,7 +216,8 @@ async function ensureCouple(sp: Space) {
   const [a, b] = sp.docId.split('_')
   const uids = [await cardUid(a), await cardUid(b)].filter(Boolean) as string[]
   if (uids.length !== 2 || !uids.includes(me())) throw new Error('Ask them to open the app once so their card is published, then try again.')
-  await setDoc(ref, { codes: [a, b], memberUids: uids, createdAt: now() })
+  const pts = store.get<{ couple?: { points?: object } }>('profile')?.couple?.points
+  await setDoc(ref, docData({ codes: [a, b], memberUids: uids, createdAt: now(), ...(pts ? { points: pts } : {}) }))
   sp.resub()
 }
 
@@ -230,8 +238,9 @@ async function writeMeta(sp: Space, v: Record<string, unknown>, uid: string) {
     const base = {
       name: v.name, desc: v.desc || '', tier: v.tier || 'C', icon: v.icon || 'squad', by: v.by || '',
       createdAt: v.createdAt || now(), ownerUid: uid, memberUids: [uid], adminUids: [uid], kickedUids: [], size: 1,
+      ...(v.points ? { points: docData(v.points as object) } : {}),
     }
-    await setDoc(ref, sp.kind === 'family' ? { name: v.name, createdAt: v.createdAt || now(), ownerUid: uid, memberUids: [uid], kickedUids: [], size: 1 } : base)
+    await setDoc(ref, sp.kind === 'family' ? { name: v.name, createdAt: v.createdAt || now(), ownerUid: uid, memberUids: [uid], kickedUids: [], size: 1, ...(v.points ? { points: docData(v.points as object) } : {}) } : base)
     sp.resub()
     return
   }
@@ -301,7 +310,7 @@ async function notify(sp: Space, v: unknown) {
         type: m.kind === 'kiss' ? 'kiss' : m.kind === 'nudge' ? 'nudge' : 'message',
         threadId: sp.docId,
         title: m.kind === 'kiss' ? `${m.name || 'Your partner'} sent you a kiss` : m.kind === 'nudge' ? `${m.name || 'Your partner'} nudged you` : (m.name || 'New message'),
-        body: m.kind === 'kiss' ? '💋' : m.kind === 'nudge' ? 'Time for your daily snap' : (m.text || 'Sent a message'),
+        body: m.kind === 'kiss' ? '💋' : m.kind === 'nudge' ? 'Your move 💪 Get a win on the board today.' : (m.text || 'Sent a message'),
         url: '#/today',
       }),
     })
@@ -316,6 +325,7 @@ export async function putSpaceBytes(sp: Space, bytes: Uint8Array, onProgress?: (
   const path = sp.kind === 'card' ? `shared/cards/${sp.docId}/avatar/${id}.${ext}`
     : sp.kind === 'thread' ? `shared/threads/${sp.docId}/media/${id}.${ext}`
     : sp.kind === 'family' ? `shared/families/${sp.docId}/media/${id}.${ext}`
+    : sp.kind === 'couple' ? `shared/couples/${sp.docId}/media/${id}.${ext}`
     : `shared/groups/${sp.docId}/media/${id}.${ext}`
   await uploadMedia(path, bytes, type, onProgress)
   return [path]

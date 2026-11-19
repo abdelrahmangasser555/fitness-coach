@@ -14,16 +14,9 @@ import { Char } from '@/components/char'
 import { ShareAvatar, Toggle, RequestBanner } from '@/components/together'
 import { go, toast, updateProfile, useProfile } from '@/lib/app'
 import { createFamily, leaveFamily, linkPartner, privacyOf, setPrivacy, tick, unlinkPartner, useTogether, warmCode } from '@/lib/together'
-import type { Privacy } from '@/lib/model'
+import { PRIVACY_ROWS } from '@/components/sharing'
 
-const ROWS: [keyof Privacy, FxName, string, string][] = [
-  ['streaks', 'flame', 'Streaks & weekly points', 'Gym, snap and food streaks, head-to-head'],
-  ['gym', 'workout', 'Gym check-ins', 'Which days you trained'],
-  ['food', 'food', 'Food', 'Today’s calories and meal names'],
-  ['location', 'home', 'Live location status', 'Home / office / out, never GPS'],
-  ['snaps', 'photo', 'Daily snaps', 'Your latest snap thumbnail'],
-  ['weight', 'progress', 'Weight', 'Current weight and change since start'],
-]
+const ROWS = PRIVACY_ROWS
 
 export default function Together() {
   const p = useProfile()!
@@ -82,7 +75,7 @@ export default function Together() {
           <Button size="sm" variant="secondary" onClick={async () => { if (confirm(`Unlink ${c.name ?? 'partner'}? They stop seeing your data right away.`)) { await unlinkPartner(); toast('Unlinked') } }}>{c.status === 'pending' ? 'Cancel' : 'Unlink'}</Button>
         </Card>
       )}
-      <SectionTitle sub="What your partner can see">Partner privacy</SectionTitle>
+      <SectionTitle sub="Your default for your partner. Change it for one space from its ⚙ Sharing">Partner privacy</SectionTitle>
       <Card className="divide-y divide-border py-1">
         {ROWS.map(([k, fx, l, h]) => <Toggle key={k} on={privacyOf(p, 'couple')[k]} onChange={(v) => setPrivacy('couple', k, v)} label={l} fx={fx} hint={h} />)}
       </Card>
@@ -104,12 +97,12 @@ export default function Together() {
           <Button size="sm" variant="ghost" className="mt-2" onClick={async () => { if (confirm(`Leave ${tv.family!.name}?`)) { await leaveFamily(); toast('You left the family') } }}><LogOut size={14} /> Leave family</Button>
         </Card>
       )}
-      <SectionTitle sub="What your family can see">Family privacy</SectionTitle>
+      <SectionTitle sub="Your default for family. Override it inside the family’s Sharing">Family privacy</SectionTitle>
       <Card className="divide-y divide-border py-1">
         {ROWS.map(([k, fx, l, h]) => <Toggle key={k} on={privacyOf(p, 'family')[k]} onChange={(v) => setPrivacy('family', k, v)} label={l} fx={fx} hint={h} />)}
       </Card>
 
-      <SectionTitle sub="Groups are bigger and looser: share less by default">Group privacy</SectionTitle>
+      <SectionTitle sub="Default for every group. Each group’s Sharing can override it">Group privacy</SectionTitle>
       <Card className="divide-y divide-border py-1" data-group-privacy>
         {ROWS.map(([k, fx, l, h]) => <Toggle key={k} on={privacyOf(p, 'group')[k]} onChange={(v) => setPrivacy('group', k, v)} label={l} fx={fx} hint={h} />)}
       </Card>

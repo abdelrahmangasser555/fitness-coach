@@ -164,7 +164,7 @@ export default function App() {
   const Screen = ({ today: Today, food: Food, train: Train, progress: Progress, snaps: SnapReview, streaks: Streaks, together: Together, calendar: Calendar, notifications: Notifications } as Record<string, unknown>)[route.path] as React.ComponentType<any> ?? More
   const st = store.status
   const Full = FULL[route.path]
-  if (Full) return (<><Full /><PeerLive /><PersonSheet code={sheet?.kind === 'person' ? sheet.code : null} onClose={() => setSheet(null)} /><BodyPhotoSheet open={sheet?.kind === 'photo'} onClose={() => setSheet(null)} /><CoachNameSheet open={sheet?.kind === 'coachName'} onClose={() => setSheet(null)} /><FeedbackWatcher /><Toast msg={toastMsg} /><ViewerHost /><Celebrate /></>)
+  if (Full) return (<><Full /><PeerLive /><PersonSheet code={sheet?.kind === 'person' ? sheet.code : null} ctx={sheet?.kind === 'person' ? sheet.ctx : undefined} onClose={() => setSheet(null)} /><BodyPhotoSheet open={sheet?.kind === 'photo'} onClose={() => setSheet(null)} /><CoachNameSheet open={sheet?.kind === 'coachName'} onClose={() => setSheet(null)} /><FeedbackWatcher /><Toast msg={toastMsg} /><ViewerHost /><Celebrate /></>)
 
   return (
     <div className="min-h-dvh md:flex">
@@ -213,7 +213,7 @@ export default function App() {
       <ScanSheet open={sheet?.kind === 'scan'} onClose={() => setSheet(null)} />
       <WorkoutSheet open={sheet?.kind === 'workout'} onClose={() => setSheet(null)} session={sheet?.kind === 'workout' ? sheet.session : null} date={sheet?.kind === 'workout' ? sheet.date : undefined} />
       <StartTrainingSheet open={sheet?.kind === 'train'} today={sheet?.kind === 'train' && !!sheet.today} onClose={() => setSheet(null)} />
-      <PersonSheet code={sheet?.kind === 'person' ? sheet.code : null} onClose={() => setSheet(null)} />
+      <PersonSheet code={sheet?.kind === 'person' ? sheet.code : null} ctx={sheet?.kind === 'person' ? sheet.ctx : undefined} onClose={() => setSheet(null)} />
       <CoachNameSheet open={sheet?.kind === 'coachName'} onClose={() => setSheet(null)} />
       <CtxSheets />
       {invite && <InviteConfirm key={invite.t + invite.code} inv={invite} onClose={() => setInvite(null)} />}

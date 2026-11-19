@@ -72,6 +72,31 @@ await check('group admin edits meta, a member cannot, a stranger cannot read sha
   await assertFails(getDoc(doc(cara.firestore(), 'groups/GRPAAAAAAAAAAAA/shares/FCAAAAAAAAAA')))
   await assertSucceeds(getDoc(doc(cara.firestore(), 'groups/GRPAAAAAAAAAAAA')))
 })
+await check('group points: admins change them, members cannot', async () => {
+  const pts = { v: 1, values: { trainOut: 8 }, streak3Outside: false }
+  await assertSucceeds(updateDoc(doc(alice().firestore(), 'groups/GRPAAAAAAAAAAAA'), { points: pts }))
+  await assertFails(updateDoc(doc(bob().firestore(), 'groups/GRPAAAAAAAAAAAA'), { points: { ...pts, values: { trainOut: 20 } } }))
+})
+await check('family points: any member changes them, but only them; a joiner cannot', async () => {
+  await assertSucceeds(updateDoc(doc(bob().firestore(), 'families/FAMAAAAAAAAAAAA'), { memberUids: ['alice', 'bob'] }))
+  await assertSucceeds(updateDoc(doc(bob().firestore(), 'families/FAMAAAAAAAAAAAA'), { points: { v: 1, values: { eatDay: 5 }, streak3Outside: true } }))
+  await assertFails(updateDoc(doc(bob().firestore(), 'families/FAMAAAAAAAAAAAA'), { points: { v: 1, values: {} }, name: 'Bobland' }))
+  await assertFails(updateDoc(doc(testEnv.authenticatedContext('cara').firestore(), 'families/FAMAAAAAAAAAAAA'), { memberUids: ['alice', 'bob', 'cara'], points: { v: 1, values: {} } }))
+})
+await check('couple points: either partner', async () => {
+  await assertSucceeds(updateDoc(doc(bob().firestore(), 'couples/FCAAAAAAAAAA_FCBBBBBBBBBB'), { points: { v: 1, values: { snapDay: 4 } } }))
+  await assertFails(updateDoc(doc(testEnv.authenticatedContext('cara').firestore(), 'couples/FCAAAAAAAAAA_FCBBBBBBBBBB'), { points: { v: 1, values: {} } }))
+})
+await check('pictures follow per-space privacy overrides', async () => {
+  const fam = 'families/FAMAAAAAAAAAAAA/shares/FCAAAAAAAAAA'
+  const share = { uid: 'alice', code: 'FC-AAAAA-AAAAA', name: 'Alice', points: { week: 3 }, foodPics: { a: { d: '2026-11-18', img: { chunks: ['x'] } } } }
+  await assertFails(setDoc(doc(alice().firestore(), fam), share))
+  await assertSucceeds(updateDoc(doc(alice().firestore(), 'users/alice'), { 'profile.privacy.spaces': { FAMAAAAAAAAAAAA: { foodPhotos: true } } }))
+  await assertSucceeds(setDoc(doc(alice().firestore(), fam), share))
+  await assertFails(setDoc(doc(alice().firestore(), 'groups/GRPAAAAAAAAAAAA/shares/FCAAAAAAAAAA'), share))
+  await assertFails(setDoc(doc(alice().firestore(), fam), { ...share, snapPics: { '2026-11-18': { d: '2026-11-18', img: { chunks: ['y'] } } } }))
+  await assertSucceeds(setDoc(doc(alice().firestore(), fam), { uid: 'alice', code: 'FC-AAAAA-AAAAA', name: 'Alice', points: { week: 3 } }))
+})
 await check('nobody can list cards, families, groups or workouts', async () => {
   const cara = testEnv.authenticatedContext('cara').firestore()
   await assertFails(getDocs(collection(cara, 'cards')))

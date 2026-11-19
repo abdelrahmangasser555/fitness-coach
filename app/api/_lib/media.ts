@@ -11,7 +11,7 @@ export const MAX_BYTES = 40 * 1024 * 1024
 const PUT_TTL = 5 * 60
 const GET_TTL = 6 * 60 * 60
 
-const KEY = /^(users\/[A-Za-z0-9_-]+\/[a-z0-9-]+\/[A-Za-z0-9._-]{1,180}|shared\/(threads|families|groups|cards)\/[A-Za-z0-9_-]+\/[a-z0-9-]+\/[A-Za-z0-9._-]{1,180})$/
+const KEY = /^(users\/[A-Za-z0-9_-]+\/[a-z0-9-]+\/[A-Za-z0-9._-]{1,180}|shared\/(threads|families|groups|cards|couples)\/[A-Za-z0-9_-]+\/[a-z0-9-]+\/[A-Za-z0-9._-]{1,180})$/
 
 export function validKey(key: string) {
   return typeof key === 'string' && key.length < 400 && !key.includes('..') && KEY.test(key)

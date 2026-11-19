@@ -1,4 +1,5 @@
 import { coachLabel } from '@/lib/utils'
+import { XpIcon } from '@/components/currency'
 import { motion } from 'framer-motion'
 import { ChevronRight, Repeat, Sparkles, Info } from 'lucide-react'
 import { useState } from 'react'
@@ -228,6 +229,7 @@ function LevelChip() {
     <button type="button" aria-label={`Level ${g.level.level}, open Progress`} data-level-chip={g.level.level} onClick={() => go('progress')} className="relative ml-auto grid h-7 w-7 shrink-0 place-items-center">
       <svg viewBox="0 0 28 28" className="absolute inset-0 -rotate-90"><circle cx="14" cy="14" r="11.5" fill="var(--secondary)" stroke="var(--border)" strokeWidth="3" /><circle cx="14" cy="14" r="11.5" fill="none" stroke="var(--violet)" strokeWidth="3" strokeDasharray={72.3} strokeDashoffset={72.3 * (1 - g.level.pct)} strokeLinecap="round" /></svg>
       <span className="num relative text-[11px] font-black">{g.level.level}</span>
+      <XpIcon size={11} className="absolute -bottom-1 -right-1" />
     </button>
   )
 }

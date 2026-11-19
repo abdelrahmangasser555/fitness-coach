@@ -84,7 +84,7 @@ export async function sendMedia(peer: string, m: Omit<Media, 'chunks' | 'bytes'>
   const media = await uploadMedia(await dmSpace(peer), m, onProgress); return sendMsg(peer, { kind: 'media', media, text })
 }
 export const sendKiss = (peer: string) => sendMsg(peer, { kind: 'kiss', text: '💋' })
-export const sendNudge = (peer: string) => sendMsg(peer, { kind: 'nudge', text: 'Time for your daily snap 📸' })
+export const sendNudge = (peer: string) => sendMsg(peer, { kind: 'nudge', text: 'Nudge 👋 Your move, get a win on the board today' })
 export async function markRead(peer: string) {
   const v = threadView(peer); const last = [...v.msgs].reverse().find((m) => m.from !== v.me); if (!last || v.myRead >= last.at) return
   const sp = await dmSpace(peer); await putSpace(sp, `read:${canonCode(v.me)}`, last.at)

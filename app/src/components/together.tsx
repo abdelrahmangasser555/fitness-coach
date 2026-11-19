@@ -1,5 +1,9 @@
 // Couples & family UI: side-by-side board, head-to-head dominance bars, weekly crown, family avatar wheel, member cards.
 import { useEffect, useState } from 'react'
+import { useBoards } from '@/lib/boards'
+import { sharePoints } from '@/lib/points'
+import { Pts } from './currency'
+import { SpaceTools } from './space-tools'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ChevronRight, Check, X } from 'lucide-react'
 import { Card, Button, Chip } from './ui'
@@ -34,7 +38,8 @@ export function Locked({ what, compact }: { what: string; compact?: boolean }) {
 
 /** Me (left) vs partner (right): avatars, VS badge, weekly crown, today's fuel and live location. */
 export function CoupleBoard({ me, partner, myAvatar }: { me: Share; partner: Share; myAvatar?: string }) {
-  const wm = me.streaks?.week.score, wp = partner.streaks?.week.score
+  const board = useBoards().find((b) => b.kind === 'couple')
+  const wm = board?.rows.find((r) => r.me)?.pts ?? undefined, wp = board?.rows.find((r) => !r.me)?.pts ?? sharePoints(partner) ?? undefined
   const leader = wm == null || wp == null || wm === wp ? null : wm > wp ? 'me' : 'p'
   const side = (s: Share, isMe: boolean) => {
     const crown = leader === (isMe ? 'me' : 'p')
@@ -44,7 +49,7 @@ export function CoupleBoard({ me, partner, myAvatar }: { me: Share; partner: Sha
         <div className="relative">
           <AnimatePresence>{crown && <motion.div initial={{ y: -10, opacity: 0, rotate: -20 }} animate={{ y: 0, opacity: 1, rotate: isMe ? -14 : 14 }} exit={{ opacity: 0 }} className="absolute -top-6 left-1/2 z-10 -translate-x-1/2"><Fx name="crown" size={38} /></motion.div>}</AnimatePresence>
           {isMe ? <button onClick={() => go('settings')} className="relative block" aria-label="Profile and settings" data-me-avatar><ShareAvatar s={s} local={{ id: myAvatar, sex: s.sex }} size={74} ring="var(--move)" /><CoachBadge /></button>
-            : <button onClick={() => openSheet({ kind: 'person', code: s.code })} data-open-person={s.name} className="block" aria-label={`Open ${s.name}`}><PeerAvatar s={s} size={74} ring="var(--violet)" /></button>}
+            : <button onClick={() => openSheet({ kind: 'person', code: s.code, ctx: { kind: 'couple', code: s.code } })} data-open-person={s.name} className="block" aria-label={`Open ${s.name}`}><PeerAvatar s={s} size={74} ring="var(--violet)" /></button>}
           {s.location?.now && <span className="absolute -bottom-1 -right-1 rounded-full bg-card p-0.5 ring-1 ring-border"><Fx name={LOC[s.location.now][0]} size={22} /></span>}
         </div>
         <div className="mt-1.5 max-w-full truncate text-[15px] font-bold">{isMe ? 'You' : first(s.name)}</div>
@@ -69,7 +74,7 @@ export function CoupleBoard({ me, partner, myAvatar }: { me: Share; partner: Sha
         {side(partner, false)}
       </div>
       <div className="relative mt-3 flex items-center justify-center gap-1.5 text-[12px] text-muted-foreground">
-        {leader ? <><Fx name="crown" size={18} /><b className="text-foreground">{leader === 'me' ? 'You lead' : `${first(partner.name)} leads`}</b> this week · {wm} vs {wp} pts</> : wm != null && wp != null ? <>Neck and neck this week · {wm} pts each</> : <>Weekly scores need streaks shared</>}
+        {leader ? <><Fx name="crown" size={18} /><b className="text-foreground">{leader === 'me' ? 'You lead' : `${first(partner.name)} leads`}</b> this week · <Pts value={wm} size={14} numClass="text-[12px]" /> vs <Pts value={wp} size={14} numClass="text-[12px]" /></> : wm != null && wp != null ? <>Neck and neck this week · <Pts value={wm} size={14} numClass="text-[12px]" /> each</> : <>Points show once you both open the app</>}
       </div>
     </Card>
   )
@@ -113,6 +118,8 @@ function Dominance({ l, r, label, unit, fx, lockR, partner }: { l?: number; r?: 
 /** Per-streak dominance bars plus both gym weeks. */
 export function HeadToHead({ me, partner }: { me: Share; partner: Share }) {
   const ps = partner.streaks; const lock = !ps
+  const board = useBoards().find((b) => b.kind === 'couple')
+  const pm = board?.rows.find((r) => r.me)?.pts ?? undefined, pp = board?.rows.find((r) => !r.me)?.pts ?? sharePoints(partner) ?? undefined
   return (
     <Card className="mt-3">
       <div className="flex items-center justify-between">
@@ -123,13 +130,13 @@ export function HeadToHead({ me, partner }: { me: Share; partner: Share }) {
         <Dominance label="Gym streak" unit="days" fx="workout" l={me.streaks?.gym.days} r={ps?.gym.days} lockR={lock} partner={partner.name} />
         <Dominance label="Daily snaps" unit="days" fx="photo" l={me.streaks?.snap.days} r={ps?.snap.days} lockR={lock} partner={partner.name} />
         <Dominance label="Food on target" unit="wk" fx="medal" l={me.streaks?.food.weeks} r={ps?.food.weeks} lockR={lock} partner={partner.name} />
-        <Dominance label="This week’s points" unit="pts" fx="crown" l={me.streaks?.week.score} r={ps?.week.score} lockR={lock} partner={partner.name} />
+        <Dominance label="This week’s points" unit="pts" fx="crown" l={pm} r={pp} lockR={pp == null} partner={partner.name} />
       </div>
       <div className="mt-2 grid grid-cols-2 gap-2">
         <WeekStrip s={me} who="You" color="var(--move)" />
         {partner.gym ? <WeekStrip s={partner} who={first(partner.name)} color="var(--violet)" /> : <div className="grid place-items-center rounded-2xl bg-secondary/60"><Locked what="Gym days" compact /></div>}
       </div>
-      <p className="mt-2 text-center text-[11px] text-muted-foreground">Points: 3 per verified gym day, 1 per verified snap, 1 per day on calorie target (Sat → Fri)</p>
+      {board ? <SpaceTools board={board} compact className="mt-3" /> : <p className="mt-2 text-center text-[11px] text-muted-foreground">Points follow the system you two set</p>}
     </Card>
   )
 }

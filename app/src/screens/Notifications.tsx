@@ -1,7 +1,7 @@
 // Notifications (#/notifications): everything that happened to me, newest first, with read/unread and mark-all-read.
 import { useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
-import { ArrowLeft, CheckCheck, Heart, Camera, MessageCircle, Image as ImageIcon, BookHeart, ThumbsUp, ThumbsDown, BellOff } from 'lucide-react'
+import { ArrowLeft, CheckCheck, Heart, Camera, MessageCircle, Image as ImageIcon, BookHeart, Hand, ThumbsUp, ThumbsDown, BellOff } from 'lucide-react'
 import { Mascot } from '@/components/mascot'
 import { Avatar } from '@/components/avatar'
 import { PeerAvatar } from '@/components/peer-avatar'
@@ -15,7 +15,7 @@ const BADGE: Record<NKind, [React.ReactNode, string]> = {
   coach: [<MessageCircle size={12} strokeWidth={2.6} />, 'var(--train)'], note: [<MessageCircle size={12} strokeWidth={2.6} />, 'var(--train)'],
   reaction: [<ThumbsUp size={12} strokeWidth={2.6} />, 'var(--gold)'], message: [<MessageCircle size={12} strokeWidth={2.6} />, 'var(--move)'],
   media: [<ImageIcon size={12} strokeWidth={2.6} />, 'var(--move)'], kiss: [<Heart size={12} fill="currentColor" />, '#ff2f6d'],
-  nudge: [<Camera size={12} strokeWidth={2.6} />, 'var(--violet)'], memory: [<BookHeart size={12} strokeWidth={2.6} />, 'var(--fuel)'],
+  nudge: [<Hand size={12} strokeWidth={2.6} />, 'var(--violet)'], memory: [<BookHeart size={12} strokeWidth={2.6} />, 'var(--fuel)'],
 }
 const dayLabel = (iso: string) => { const d = new Date(iso); const t = new Date(); const y = new Date(Date.now() - 86400_000)
   return d.toDateString() === t.toDateString() ? 'Today' : d.toDateString() === y.toDateString() ? 'Yesterday' : d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }) }

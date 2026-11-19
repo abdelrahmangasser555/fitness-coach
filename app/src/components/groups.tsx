@@ -16,7 +16,12 @@ import { openViewer } from '@/lib/viewer'
 import { closeCtx, openCtx, setCtx, useCtxSheet, type CtxSheet } from '@/lib/ctx'
 import { createFamily, familyInviteLink, joinFamily, leaveFamily, linkPartner, peekFamily, setFamilyImage, unlinkPartner, useTogether, type Share } from '@/lib/together'
 import { GROUP_ICONS, TIERS, TIER_LABEL, createGroup, groupImage, groupInviteLink, joinGroup, leaveGroup, peekGroup, rank, removeMember, setRole, updateGroup, useGroup, type GroupIcon, type GroupView, type Member, type Tier } from '@/lib/groups'
-import { findCode } from '@/lib/crypto'
+import { canonCode, findCode } from '@/lib/crypto'
+import { Pts } from './currency'
+import { PointsDrawer, PointsPreview } from './points-system'
+import { SpaceTools } from './space-tools'
+import { useBoards, type Board } from '@/lib/boards'
+import { defaultPoints, sharePoints, type PointsConfig } from '@/lib/points'
 import { store } from '@/lib/store'
 import { K, type Profile } from '@/lib/model'
 
@@ -47,11 +52,11 @@ export function RankBadge({ n, size = 22, className }: { n: number; size?: numbe
 }
 
 // ---------------- leaderboard ----------------
-export interface Row { code: string; name: string; share?: Share; me?: boolean; tag?: string }
+export interface Row { code: string; name: string; share?: Share; me?: boolean; tag?: string; pts?: number | null }
 function RowAvatar({ r, size, myAvatar, ring }: { r: Row; size: number; myAvatar?: string; ring?: string }) {
   return r.me ? <ShareAvatar s={r.share} local={{ id: myAvatar, sex: r.share?.sex }} size={size} ring={ring} /> : r.share ? <PeerAvatar s={r.share} size={size} ring={ring} showTimer={false} /> : <ShareAvatar size={size} ring={ring} />
 }
-const pts = (r: Row) => r.share?.streaks ? `${r.share.streaks.week.score} pts` : 'private'
+const pts = (r: Row) => <Pts value={r.pts !== undefined ? r.pts : sharePoints(r.share)} size={12} numClass="text-[12px]" />
 export function Leaderboard({ rows, myAvatar, onOpen, empty }: { rows: Row[]; myAvatar?: string; onOpen?: (r: Row) => void; empty?: string }) {
   if (!rows.length) return <div className="py-4 text-center text-[13px] text-muted-foreground">{empty ?? 'No competitors yet'}</div>
   const top = rows.slice(0, 3); const order = top.length === 3 ? [1, 0, 2] : top.length === 2 ? [1, 0] : [0]
@@ -88,13 +93,14 @@ export function Leaderboard({ rows, myAvatar, onOpen, empty }: { rows: Row[]; my
   )
 }
 export const memberRows = (list: Member[], me: string | null): Row[] => list.map((m) => ({ code: m.code, name: m.name, share: m.share, me: m.code === me, tag: m.admin ? 'admin' : undefined }))
+const boardRows = (b?: Board): Row[] => (b?.rows ?? []).map((r) => ({ code: r.code, name: r.name, share: r.share, me: r.me, pts: r.pts, tag: r.admin ? 'admin' : undefined }))
 export const shareRows = (list: Share[], me: string | null): Row[] => rank(list.map((s) => ({ code: s.code, name: s.name, share: s, me: s.code === me })))
 
 // ---------------- boards (Home) ----------------
 export function FamilyBoard() {
-  const tv = useTogether(); const p = useProfile()
+  const tv = useTogether(); const p = useProfile(); const board = useBoards().find((b) => b.kind === 'family')
   if (!tv.family) return null
-  const rows = shareRows(tv.family.members, tv.code)
+  const rows = boardRows(board)
   return (
     <Card className="mt-2" data-family-board>
       <div className="flex items-center gap-2">
@@ -102,15 +108,16 @@ export function FamilyBoard() {
         <div className="min-w-0 flex-1"><div className="truncate text-[16px] font-bold">{tv.family.name}</div><div className="text-[11.5px] text-muted-foreground">{rows.length} member{rows.length === 1 ? '' : 's'} · this week’s ranking</div></div>
         <Button size="sm" variant="secondary" onClick={() => openCtx({ kind: 'invite', type: 'f', code: tv.family!.code })} data-invite-family><QrCode size={14} /> Invite</Button>
       </div>
-      <Leaderboard rows={rows} myAvatar={p?.avatar} onOpen={(r) => (r.me ? go('settings') : openSheet({ kind: 'person', code: r.code }))} empty="Invite your family to start ranking" />
+      <Leaderboard rows={rows} myAvatar={p?.avatar} onOpen={(r) => (r.me ? go('progress') : openSheet({ kind: 'person', code: r.code, ctx: { kind: 'family', code: tv.family!.code } }))} empty="Invite your family to start ranking" />
       {rows.length < 2 && <p className="mt-2 text-center text-[12px] text-muted-foreground">Send the invite link or QR to your family. Rankings start with two.</p>}
+      {board && <SpaceTools board={board} compact className="mt-3" />}
     </Card>
   )
 }
 export function GroupBoard({ code }: { code: string }) {
-  const g = useGroup(code); const p = useProfile(); const tv = useTogether()
+  const g = useGroup(code); const p = useProfile(); const tv = useTogether(); const board = useBoards().find((b) => b.kind === 'group' && canonCode(b.code) === canonCode(code))
   if (!g) return null
-  const rows = memberRows(g.ranked, tv.code); const staff = g.members.filter((m) => !m.plays)
+  const rows = boardRows(board); const staff = g.members.filter((m) => !m.plays)
   return (
     <Card className="mt-2" data-group-board={g.name}>
       <div className="flex items-start gap-3">
@@ -122,7 +129,8 @@ export function GroupBoard({ code }: { code: string }) {
         </div>
         <Button size="sm" variant="secondary" onClick={() => openCtx({ kind: 'invite', type: 'g', code: g.code })} data-invite-group><QrCode size={14} /></Button>
       </div>
-      <Leaderboard rows={rows} myAvatar={p?.avatar} empty="No competitors yet. Share the invite to start." />
+      <Leaderboard rows={rows} myAvatar={p?.avatar} onOpen={(r) => (r.me ? go('progress') : openSheet({ kind: 'person', code: r.code, ctx: { kind: 'group', code: g.code } }))} empty="No competitors yet. Share the invite to start." />
+      {board && <SpaceTools board={board} compact className="mt-3" />}
       {staff.length > 0 && <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground"><Shield size={13} /> Running the group: {staff.map((m) => (m.code === tv.code ? 'You' : first(m.name))).join(', ')}</div>}
       {g.isAdmin && <button onClick={() => openCtx({ kind: 'group', code: g.code })} className="mt-2 flex w-full items-center justify-center gap-1 text-[12px] font-semibold text-[var(--gold)]" data-manage-group>Manage group<ChevronRight size={14} /></button>}
     </Card>
@@ -189,6 +197,7 @@ function CreateGroupBody() {
   const p = useProfile()
   const [name, setName] = useState(''); const [desc, setDesc] = useState(''); const [tier, setTier] = useState<Tier>('C'); const [icon, setIcon] = useState<GroupIcon>('squad'); const [image, setImage] = useState<string | null>(null)
   const [role, setRoleV] = useState<'admin' | 'competitor'>('competitor'); const [busy, setBusy] = useState(false)
+  const [points, setPoints] = useState<PointsConfig>(defaultPoints()); const [pOpen, setPOpen] = useState(false)
   return (
     <div className="pb-2" data-create-group>
       <ImagePick value={image} icon={icon} onImage={setImage} onIcon={setIcon} />
@@ -198,9 +207,11 @@ function CreateGroupBody() {
       <Label>Your role</Label>
       <Segmented value={role} onChange={setRoleV} options={[{ value: 'competitor', label: <span className="flex items-center gap-1.5"><Swords size={14} />Competitor</span> }, { value: 'admin', label: <span className="flex items-center gap-1.5"><Shield size={14} />Admin only</span> }]} />
       <p className="mt-1.5 text-[11.5px] text-muted-foreground">{role === 'competitor' ? 'You manage the group and compete on the leaderboard.' : 'You manage the group and coach from the side, off the leaderboard.'}</p>
+      <PointsPreview cfg={points} onOpen={() => setPOpen(true)} sub="Set what each win is worth · admins can change it later" />
+      <PointsDrawer open={pOpen} onClose={() => setPOpen(false)} initial={points} title={name.trim() || 'New group'} saveLabel="Use these points" onSave={(c) => setPoints(c)} />
       <Button className="mt-4 w-full" size="lg" variant="move" disabled={busy} data-create-group-submit onClick={async () => {
         setBusy(true)
-        try { const code = await createGroup({ name, desc, tier, icon, image, role }); setCtx('g:' + code); toast('Group created 🎉'); openCtx({ kind: 'invite', type: 'g', code }) } catch (e) { toast((e as Error).message) } finally { setBusy(false) }
+        try { const code = await createGroup({ name, desc, tier, icon, image, role, points }); setCtx('g:' + code); toast('Group created 🎉'); openCtx({ kind: 'invite', type: 'g', code }) } catch (e) { toast((e as Error).message) } finally { setBusy(false) }
       }}><Users size={18} /> {busy ? 'Creating…' : 'Create group'}</Button>
     </div>
   )
@@ -235,12 +246,15 @@ export function JoinForm({ type, initial, onJoined, compact }: { type: 'g' | 'f'
 }
 export function PartnerForm({ onDone }: { onDone?: () => void }) {
   const tv = useTogether(); const [code, setCode] = useState(''); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null)
+  const [points, setPoints] = useState<PointsConfig>(defaultPoints()); const [pOpen, setPOpen] = useState(false)
   return (
     <div data-partner-form>
       <div className="flex items-center gap-2 rounded-2xl bg-secondary/60 px-3 py-2"><span className="text-[12px] text-muted-foreground">Your code</span><b className="num flex-1 text-[15px] tracking-wider" data-my-code={tv.code || ''}>{tv.code ?? '…'}</b><button onClick={() => { if (tv.code) { navigator.clipboard?.writeText(tv.code).catch(() => {}); toast('Partner code copied') } }} className="grid h-8 w-8 place-items-center rounded-full bg-card"><Copy size={14} /></button></div>
       <Input className="mt-2" value={code} onChange={(e) => { setCode(e.target.value); setMsg(null) }} placeholder="Partner’s code FC-XXXXX-XXXXX" autoCapitalize="characters" autoCorrect="off" spellCheck={false} data-partner-input />
       {msg && <p className="mt-2 rounded-xl bg-secondary px-3 py-2 text-[12.5px]">{msg}</p>}
-      <Button className="mt-2 w-full" variant="move" disabled={busy || !code.trim()} onClick={async () => { setBusy(true); try { const r = await linkPartner(code); setMsg(r.msg); if (r.ok) { toast(r.msg); setCtx('partner'); onDone?.() } } catch (e) { setMsg((e as Error).message) } finally { setBusy(false) } }}><Fx name="link" size={22} className="-my-1" /> {busy ? 'Linking…' : 'Link partner'}</Button>
+      <PointsPreview cfg={points} onOpen={() => setPOpen(true)} sub="What you two compete on · either of you can change it" />
+      <PointsDrawer open={pOpen} onClose={() => setPOpen(false)} initial={points} title="You two" saveLabel="Use these points" onSave={(c) => setPoints(c)} />
+      <Button className="mt-2 w-full" variant="move" disabled={busy || !code.trim()} onClick={async () => { setBusy(true); try { const r = await linkPartner(code, points); setMsg(r.msg); if (r.ok) { toast(r.msg); setCtx('partner'); onDone?.() } } catch (e) { setMsg((e as Error).message) } finally { setBusy(false) } }}><Fx name="link" size={22} className="-my-1" /> {busy ? 'Linking…' : 'Link partner'}</Button>
       <p className="mt-1.5 text-[11.5px] text-muted-foreground">Couples mode links a husband and wife. For friends, create a group.</p>
     </div>
   )
@@ -271,12 +285,15 @@ function AddMenu() {
 }
 function CreateFamilyBody() {
   const p = useProfile(); const [name, setName] = useState(''); const [image, setImage] = useState<string | null>(null); const [busy, setBusy] = useState(false)
+  const [points, setPoints] = useState<PointsConfig>(defaultPoints()); const [pOpen, setPOpen] = useState(false)
   return (
     <div className="pb-2">
       <div className="flex items-center gap-3">{image ? <img src={image} alt="" className="h-20 w-20 rounded-full object-cover" /> : <img src={charSrc('family')} className="h-20 w-20 object-contain" alt="" />}<p className="text-[13px] text-muted-foreground">Everyone keeps their own coach and privacy. You’ll get a link and QR to invite them.</p></div>
       <Label>Family name</Label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder={`${first(p?.name)} family`} />
       <label className="mt-2 flex items-center gap-2 text-[13px] font-semibold"><Camera size={15} /> Family photo<input type="file" accept="image/*" hidden data-family-create-image onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setImage(await groupImage(f)) }} /></label>
-      <Button className="mt-3 w-full" variant="move" disabled={busy} onClick={async () => { setBusy(true); try { await createFamily(name, image); setCtx('family'); const code = familyCodeNow(); toast('Family created 🎉'); if (code) openCtx({ kind: 'invite', type: 'f', code }); else closeCtx() } catch (e) { toast((e as Error).message) } finally { setBusy(false) } }}><Users size={16} /> Create family</Button>
+      <PointsPreview cfg={points} onOpen={() => setPOpen(true)} sub="What the family competes on · anyone in it can change it" />
+      <PointsDrawer open={pOpen} onClose={() => setPOpen(false)} initial={points} title={name.trim() || 'Your family'} saveLabel="Use these points" onSave={(c) => setPoints(c)} />
+      <Button className="mt-3 w-full" variant="move" disabled={busy} onClick={async () => { setBusy(true); try { await createFamily(name, image, points); setCtx('family'); const code = familyCodeNow(); toast('Family created 🎉'); if (code) openCtx({ kind: 'invite', type: 'f', code }); else closeCtx() } catch (e) { toast((e as Error).message) } finally { setBusy(false) } }}><Users size={16} /> Create family</Button>
     </div>
   )
 }
@@ -284,7 +301,7 @@ const familyCodeNow = () => store.get<Profile>(K.profile)?.family?.code
 
 // ---------------- options (tap the selected wheel item again) ----------------
 function GroupOptions({ code }: { code: string }) {
-  const g = useGroup(code); const tv = useTogether()
+  const g = useGroup(code); const tv = useTogether(); const board = useBoards().find((b) => b.kind === 'group' && canonCode(b.code) === canonCode(code))
   const [edit, setEdit] = useState(false)
   if (!g) return <p className="py-6 text-center text-[13px] text-muted-foreground">This group is gone.</p>
   const act = async (f: () => Promise<unknown>, ok: string) => { try { await f(); toast(ok) } catch (e) { toast((e as Error).message) } }
@@ -300,6 +317,7 @@ function GroupOptions({ code }: { code: string }) {
           : <Button variant="secondary" onClick={async () => { if (confirm(`Leave ${g.name}?`)) { await leaveGroup(code); toast('You left the group'); closeCtx() } }}><LogOut size={15} /> Leave</Button>}
       </div>
       {g.isAdmin && edit && <EditGroup g={g} onDone={() => setEdit(false)} />}
+      {board && <SpaceTools board={board} className="mt-2" />}
       {g.me && (
         <div className="mt-4">
           <div className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">Your role</div>
@@ -311,7 +329,7 @@ function GroupOptions({ code }: { code: string }) {
       <div className="mt-1 divide-y divide-border" data-members>
         {g.members.map((m) => { const isMe = m.code === tv.code; const pos = g.ranked.findIndex((x) => x.code === m.code) + 1; return (
           <div key={m.code} className="flex items-center gap-3 py-2.5" data-member={m.name}>
-            <button type="button" className="relative" disabled={isMe} onClick={() => { if (!isMe) openSheet({ kind: 'person', code: m.code }) }} aria-label={isMe ? 'You' : `Open ${m.name}`}>{m.share ? <PeerAvatar s={m.share} size={40} showTimer={false} /> : <ShareAvatar size={40} />}{pos > 0 && <RankBadge n={pos} size={17} className="absolute -bottom-1 -right-1" />}</button>
+            <button type="button" className="relative" disabled={isMe} onClick={() => { if (!isMe) openSheet({ kind: 'person', code: m.code, ctx: { kind: 'group', code } }) }} aria-label={isMe ? 'You' : `Open ${m.name}`}>{m.share ? <PeerAvatar s={m.share} size={40} showTimer={false} /> : <ShareAvatar size={40} />}{pos > 0 && <RankBadge n={pos} size={17} className="absolute -bottom-1 -right-1" />}</button>
             <div className="min-w-0 flex-1"><div className="truncate text-[14px] font-semibold">{isMe ? 'You' : m.name}</div><div className="text-[11.5px] text-muted-foreground">{m.creator ? 'Creator · ' : ''}{m.admin ? 'Admin' : 'Member'}{m.plays ? ' · competing' : ' · not competing'}</div></div>
             {g.isAdmin && !isMe && !m.creator && (<div className="flex gap-1.5">
               <button aria-label={m.admin ? 'Remove admin' : 'Make admin'} data-make-admin={m.name} onClick={() => act(() => setRole(code, m.code, { admin: !m.admin }), m.admin ? `${first(m.name)} is a member now` : `${first(m.name)} is an admin now`)} className="grid h-9 w-9 place-items-center rounded-full bg-secondary">{m.admin ? <ShieldOff size={15} /> : <Crown size={15} />}</button>
@@ -347,7 +365,7 @@ function FamilyPic({ image, name, size, owner }: { image?: string; name: string;
   )
 }
 function FamilyOptions() {
-  const tv = useTogether(); if (!tv.family) return null
+  const tv = useTogether(); const board = useBoards().find((b) => b.kind === 'family'); if (!tv.family) return null
   return (
     <div className="pb-2" data-family-options>
       <div className="mb-3 flex items-center gap-3"><FamilyPic image={tv.family.image} name={tv.family.name} size={64} owner={!!tv.family.owner} /><div><div className="text-[16px] font-bold">{tv.family.name}</div><div className="text-[12px] text-muted-foreground">{tv.family.owner ? 'You can change the family photo' : 'Family photo'}</div></div></div>
@@ -355,22 +373,24 @@ function FamilyOptions() {
         <Button variant="secondary" onClick={() => openCtx({ kind: 'invite', type: 'f', code: tv.family!.code })}><QrCode size={15} /> Invite</Button>
         <Button variant="secondary" onClick={() => { closeCtx(); go('together') }}><Shield size={15} /> Privacy</Button>
       </div>
-      <div className="mt-3 divide-y divide-border">{shareRows(tv.family.members, tv.code).map((r, i) => (
-        <button key={r.code} onClick={() => { if (!r.me) { closeCtx(); openSheet({ kind: 'person', code: r.code }) } }} className="flex w-full items-center gap-3 py-2.5 text-left">
+      {board && <SpaceTools board={board} className="mt-2" />}
+      <div className="mt-3 divide-y divide-border">{boardRows(board).map((r, i) => (
+        <button key={r.code} onClick={() => { if (!r.me) { closeCtx(); openSheet({ kind: 'person', code: r.code, ctx: { kind: 'family', code: tv.family!.code } }) } }} className="flex w-full items-center gap-3 py-2.5 text-left">
           <div className="relative"><RowAvatar r={r} size={40} /><RankBadge n={i + 1} size={17} className="absolute -bottom-1 -right-1" /></div><span className="flex-1 text-[14px] font-semibold">{r.me ? 'You' : r.name}</span><span className="num text-[12px] text-muted-foreground">{pts(r)}</span></button>))}</div>
       <Button variant="ghost" className="mt-2 w-full text-[#e8423f]" onClick={async () => { if (confirm(`Leave ${tv.family?.name}?`)) { await leaveFamily(); toast('You left the family'); closeCtx() } }}><LogOut size={15} /> Leave family</Button>
     </div>
   )
 }
 function PartnerOptions() {
-  const tv = useTogether(); const c = tv.couple; if (!c) return null
+  const tv = useTogether(); const board = useBoards().find((b) => b.kind === 'couple'); const c = tv.couple; if (!c) return null
   return (
     <div className="pb-2" data-partner-options>
       <div className="flex items-center gap-3"><ShareAvatar s={c.partner ?? c.card} size={56} ring="var(--violet)" /><div className="flex-1"><b className="text-[16px]">{c.name ?? 'Partner'}</b><div className="text-[12px] text-muted-foreground">{c.status === 'active' ? 'Linked 💞' : c.status === 'left' ? 'Unlinked' : 'Waiting for them to accept…'}</div></div></div>
       <div className="mt-3 grid grid-cols-2 gap-2">
-        {c.status === 'active' && <Button variant="secondary" onClick={() => { closeCtx(); openSheet({ kind: 'person', code: c.code }) }}>Profile & nudge</Button>}
+        {c.status === 'active' && <Button variant="secondary" onClick={() => { closeCtx(); openSheet({ kind: 'person', code: c.code, ctx: { kind: 'couple', code: c.code } }) }}>Profile & nudge</Button>}
         <Button variant="secondary" onClick={() => { closeCtx(); go('together') }}><Shield size={15} /> Privacy</Button>
       </div>
+      {board && <SpaceTools board={board} className="mt-2" />}
       <Button variant="ghost" className="mt-2 w-full text-[#e8423f]" onClick={async () => { if (confirm(`Unlink ${c.name ?? 'your partner'}?`)) { await unlinkPartner(); toast('Partner removed'); closeCtx() } }}><UserMinus size={15} /> Remove partner</Button>
     </div>
   )

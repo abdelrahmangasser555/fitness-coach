@@ -1,38 +1,19 @@
 // Level-up and newly unlocked badges. Shown once per device, with the same haptic and sound settings as the rest of the app.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { feedback } from '@/lib/feedback'
 import { toast } from '@/lib/app'
-import { useTogether } from '@/lib/together'
 import { useGame } from '@/lib/use-game'
 import { store } from '@/lib/store'
 import { enqueuePopup, releasePopup } from '@/lib/popup'
-import { ranksFor } from '@/lib/game'
-import { spaceSync } from '@/lib/together'
-import { canonCode } from '@/lib/crypto'
-import { K, type Profile } from '@/lib/model'
 import { Fx } from './fx'
+import { XpIcon } from './currency'
+import { useBoards, placeIn } from '@/lib/boards'
 
 export function Celebrate() {
-  const tv = useTogether()
-  const preview = useGame()
-  const ranks = useMemo(() => {
-    const boards: { others: number[] }[] = []
-    const me = tv.code
-    const mine = (c?: string) => !!c && !!me && canonCode(c) === canonCode(me)
-    if (tv.couple?.status === 'active' && tv.couple.partner?.streaks?.week) boards.push({ others: [tv.couple.partner.streaks.week.score || 0] })
-    const fam = (tv.family?.members || []).filter((m) => !mine(m.code))
-    if (fam.length) boards.push({ others: fam.map((m) => m.streaks?.week.score || 0) })
-    for (const g of store.get<Profile>(K.profile)?.groups ?? []) {
-      const sp = spaceSync('group', g.code)
-      const meRole = sp?.entries[`role:${me ? canonCode(me) : ''}`]?.v as { plays?: boolean; kicked?: boolean } | undefined
-      if (meRole?.plays === false || meRole?.kicked) continue
-      const others = Object.entries(sp?.entries ?? {}).filter(([k, e]) => k.startsWith('share:') && e.v).map(([, e]) => e.v as { code?: string; streaks?: { week: { score: number } } }).filter((s) => s.code && !mine(s.code))
-      const playing = others.filter((s) => { const r = sp?.entries[`role:${canonCode(s.code!)}`]?.v as { plays?: boolean; kicked?: boolean } | undefined; return r?.plays !== false && !r?.kicked })
-      if (playing.length) boards.push({ others: playing.map((s) => s.streaks?.week.score || 0) })
-    }
-    return ranksFor(preview.week.score, boards)
-  }, [preview.week.score, tv.code, tv.couple?.partner?.streaks?.week.score, tv.family?.members?.length, store.getVersion()])
+  // Points ranks on every board I compete on (only used for the "lead a board" badge and the rank toast)
+  const boards = useBoards()
+  const ranks = boards.filter((b) => b.competing && b.rows.length > 1).map((b) => placeIn(b.rows, b.rows.find((r) => r.me)?.code ?? ''))
   const g = useGame(ranks)
   const [levelUp, setLevelUp] = useState<number | null>(null)
   const [badge, setBadge] = useState<{ title: string; detail: string; more: number } | null>(null)
@@ -70,7 +51,8 @@ export function Celebrate() {
       {levelUp != null && (
         <motion.button key="level" data-level-up={levelUp} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={closePop} className="fixed inset-0 z-[70] grid place-items-center bg-black/70 px-6 text-white">
           <motion.div initial={{ scale: 0.6, y: 20 }} animate={{ scale: 1, y: 0 }} transition={{ type: 'spring', stiffness: 320, damping: 18 }} className="w-full max-w-xs rounded-[28px] bg-card px-6 py-8 text-center text-foreground ring-1 ring-border">
-            <div className="text-[13px] font-semibold uppercase tracking-wide text-[var(--gold)]">Level up</div>
+            <div className="mx-auto w-fit"><XpIcon size={56} glow /></div>
+            <div className="mt-2 text-[13px] font-semibold uppercase tracking-wide text-[var(--violet)]">Level up</div>
             <div className="num mt-1 text-[64px] font-black leading-none">{levelUp}</div>
             <p className="mt-2 text-[14px] text-muted-foreground">That one counts. Keep the week going.</p>
           </motion.div>

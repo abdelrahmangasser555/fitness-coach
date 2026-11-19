@@ -5,7 +5,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Plus } from 'lucide-react'
 import { charSrc } from './char'
-import { GroupPic, RankBadge, TierEmblem, groupIconSrc, shareRows, memberRows } from './groups'
+import { GroupPic, RankBadge, TierEmblem, groupIconSrc } from './groups'
+import { useBoards, placeIn } from '@/lib/boards'
 import { MeAvatar } from './peer-avatar'
 import { useGroups } from '@/lib/groups'
 import { useTogether } from '@/lib/together'
@@ -18,16 +19,17 @@ export interface CtxItem { id: string; label: string; kind: 'partner' | 'family'
 const first = (n?: string) => (n || '').split(' ')[0]
 
 export function useContexts(): CtxItem[] {
-  const tv = useTogether(); const groups = useGroups(); const p = useProfile()
+  const tv = useTogether(); const groups = useGroups(); const p = useProfile(); const boards = useBoards()
   return useMemo(() => {
+    const placeOf = (id: string) => { const b = boards.find((x) => x.id === id); const me = b?.rows.find((r) => r.me); return b && me && b.rows.length > 1 ? placeIn(b.rows, me.code) || undefined : undefined }
     const out: CtxItem[] = []
     if (tv.couple && tv.couple.status !== 'left') out.push({ id: 'partner', kind: 'partner', label: `${first(p?.name) || 'You'} & ${first(tv.couple.name) || 'Partner'}`, render: (s, gray) => <img src={charSrc('couple')} alt="" draggable={false} className="object-contain" style={{ width: s, height: s, filter: gray ? 'grayscale(1)' : undefined }} /> })
-    if (tv.family) { const rows = shareRows(tv.family.members, tv.code); const r = rows.findIndex((x) => x.me) + 1
-      out.push({ id: 'family', kind: 'family', label: tv.family.name || 'Family', rank: rows.length > 1 && r > 0 ? r : undefined, render: (s, gray) => tv.family?.image ? <img src={tv.family.image} alt="" draggable={false} className="rounded-full object-cover" style={{ width: s, height: s, filter: gray ? 'grayscale(1)' : undefined }} /> : <img src={charSrc('family')} alt="" draggable={false} className="object-contain" style={{ width: s, height: s, filter: gray ? 'grayscale(1)' : undefined }} /> }) }
-    for (const g of groups) { const rows = memberRows(g.ranked, tv.code); const r = rows.findIndex((x) => x.me) + 1
-      out.push({ id: 'g:' + g.code, kind: 'group', label: g.name, tier: g.tier, rank: rows.length > 1 && r > 0 ? r : undefined, render: (s, gray) => <GroupPic g={g} size={s} gray={gray} /> }) }
+    if (tv.family) {
+      out.push({ id: 'family', kind: 'family', label: tv.family.name || 'Family', rank: placeOf('family'), render: (s, gray) => tv.family?.image ? <img src={tv.family.image} alt="" draggable={false} className="rounded-full object-cover" style={{ width: s, height: s, filter: gray ? 'grayscale(1)' : undefined }} /> : <img src={charSrc('family')} alt="" draggable={false} className="object-contain" style={{ width: s, height: s, filter: gray ? 'grayscale(1)' : undefined }} /> }) }
+    for (const g of groups) {
+      out.push({ id: 'g:' + g.code, kind: 'group', label: g.name, tier: g.tier, rank: g.me?.plays ? placeOf(g.code) : undefined, render: (s, gray) => <GroupPic g={g} size={s} gray={gray} /> }) }
     return out
-  }, [tv, groups, p?.name])
+  }, [tv, groups, p?.name, boards])
 }
 /** The persisted context, falling back to the first one available. */
 export function useActiveCtx(items: CtxItem[]): string | null {

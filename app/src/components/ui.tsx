@@ -1,6 +1,7 @@
 import { motion, AnimatePresence } from 'framer-motion'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { dismissToast, toastAction } from '@/lib/app'
 import { type ReactNode, type ButtonHTMLAttributes, type InputHTMLAttributes, useEffect } from 'react'
 
 export function Card({ className, children, onClick, ...rest }: { className?: string; children: ReactNode; onClick?: () => void } & { [k: `data-${string}`]: string | number | boolean | undefined }) {
@@ -116,9 +117,10 @@ export function Empty({ icon, title, body, action }: { icon?: ReactNode; title: 
   )
 }
 export function Toast({ msg }: { msg: string | null }) {
+  const tap = msg ? toastAction() : null
   return (
     <AnimatePresence>
-      {msg && <motion.div initial={{ y: -40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -40, opacity: 0 }} className="fixed left-1/2 top-[max(12px,env(safe-area-inset-top))] z-[60] -translate-x-1/2 rounded-full bg-popover px-4 py-2 text-[13.5px] font-medium shadow-xl ring-1 ring-border">{msg}</motion.div>}
+      {msg && <motion.div key={msg} data-toast data-toast-action={tap ? '' : undefined} role={tap ? 'button' : undefined} onClick={tap ? () => { dismissToast(); tap() } : undefined} initial={{ y: -40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -40, opacity: 0 }} className={cn('fixed left-1/2 top-[max(12px,env(safe-area-inset-top))] z-[60] max-w-[92vw] -translate-x-1/2 truncate rounded-full bg-popover px-4 py-2 text-[13.5px] font-medium shadow-xl ring-1 ring-border', tap && 'cursor-pointer active:scale-[0.98]')}>{msg}</motion.div>}
     </AnimatePresence>
   )
 }

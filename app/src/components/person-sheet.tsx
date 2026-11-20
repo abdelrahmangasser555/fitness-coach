@@ -14,7 +14,7 @@ import { locOn } from '@/lib/live'
 import { openViewer } from '@/lib/viewer'
 import { coachLabel, cn } from '@/lib/utils'
 import { feedback } from '@/lib/feedback'
-import { sendKiss, sendNudge, usePeer, useThread, type Msg } from '@/lib/peers'
+import { sendKiss, sendNudge, usePeer, useThread, type Msg, useTyping } from '@/lib/peers'
 import { coupleSpaceSync, spaceBlobUrl, spaceSync, type Share, type SharedPic, type Space } from '@/lib/together'
 import { useBoards, placeIn, type BoardKind } from '@/lib/boards'
 import { itemOf, type PointEvent } from '@/lib/points'
@@ -28,7 +28,7 @@ const ago = (iso: string) => { const m = Math.round((Date.now() - Date.parse(iso
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
 export function PersonSheet({ code, ctx, onClose }: { code: string | null; ctx?: { kind: BoardKind; code: string }; onClose: () => void }) {
-  const peer = usePeer(code); const th = useThread(code)
+  const peer = usePeer(code); const th = useThread(code); const typing = useTyping(code)
   const boards = useBoards()
   // the space this drawer is about: the one it was opened from, else the closest link (partner, family, group)
   const board = (ctx && boards.find((b) => b.kind === ctx.kind && canonCode(b.code) === canonCode(ctx.code))) || boards.find((b) => b.rows.some((r) => !r.me && code && canonCode(r.code) === canonCode(code)))
@@ -66,7 +66,7 @@ export function PersonSheet({ code, ctx, onClose }: { code: string | null; ctx?:
         {/* actions */}
         {canChat && <div className={cn('mt-5 grid gap-2', peer.couple ? 'grid-cols-3' : 'grid-cols-2')}>
           <motion.button whileTap={{ scale: 0.95 }} data-person-chat onClick={chat} className="relative flex h-[72px] flex-col items-center justify-center gap-1 rounded-[20px] font-bold text-white" style={{ background: accent }}>
-            <MessageCircle size={22} />Chat{th.unread > 0 && <span className="num absolute right-2 top-2 rounded-full bg-white px-1.5 text-[11px] font-extrabold" style={{ color: accent }}>{th.unread}</span>}
+            <MessageCircle size={22} />{typing ? <span data-typing className="italic">typing…</span> : 'Chat'}{th.unread > 0 && <span className="num absolute right-2 top-2 rounded-full bg-white px-1.5 text-[11px] font-extrabold" style={{ color: accent }}>{th.unread}</span>}
           </motion.button>
           {peer.couple && <motion.button whileTap={{ scale: 0.9 }} data-person-kiss disabled={busy === 'kiss'} onClick={() => act('kiss')} className="flex h-[72px] flex-col items-center justify-center gap-1 rounded-[20px] bg-[#ff2f6d]/15 font-bold text-[#ff4f84]">
             <motion.span animate={{ scale: [1, 1.18, 1] }} transition={{ repeat: Infinity, duration: 1.2 }}><KissIcon size={28} /></motion.span>Kiss

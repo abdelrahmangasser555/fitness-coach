@@ -5,7 +5,7 @@ import { feedback } from '@/lib/feedback'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useMotionValue, useTransform } from 'framer-motion'
 import { Images, Camera, UserRound, BookHeart, Bell, BellOff, Timer, Reply as ReplyIcon, Copy, Trash2, X, Ban, Check } from 'lucide-react'
-import { ChatShell, MessageList, Bubble, DayDivider, MediaView, Composer, isRtl, timeOf } from '@/components/chat'
+import { ChatShell, MessageList, Bubble, DayDivider, MediaView, Composer, TypingBubble, isRtl, timeOf } from '@/components/chat'
 import { KissIcon } from '@/components/currency'
 import { openViewer } from '@/lib/viewer'
 import { spaceBlobUrl } from '@/lib/spaces'
@@ -20,7 +20,7 @@ import { prepImage, prepVideo } from '@/lib/media'
 import { scan, type Space } from '@/lib/together'
 import { canonCode } from '@/lib/crypto'
 import { cn } from '@/lib/utils'
-import { DISAPPEAR, deleteMsg, disappearLabel, dmSpace, isMuted, markRead, react, sendKiss, sendMedia, sendMsg, sendNudge, setDisappear, setMuted, sweepExpired, useFastSync, usePeer, useThread, type Msg, type Reaction } from '@/lib/peers'
+import { DISAPPEAR, deleteMsg, disappearLabel, dmSpace, isMuted, markRead, react, sendKiss, sendMedia, sendMsg, sendNudge, setDisappear, setMuted, sweepExpired, useFastSync, usePeer, useThread, useTyping, useChatPresence, noteTyping, stopTyping, type Msg, type Reaction } from '@/lib/peers'
 
 /** Quick reactions offered on long-press (WhatsApp-style). */
 const QUICK_EMOJI = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '💪']
@@ -41,6 +41,7 @@ export default function Chat() {
   }
   useEffect(() => { if (code) void dmSpace(code).then((s) => { setSp(s); return scan() }) }, [code])
   useFastSync()
+  useChatPresence(code); const typing = useTyping(code)
   // re-check every 30 s so disappearing messages leave on time, and remove my own that ran out
   const tick = useNow(30_000)
   useEffect(() => { if (code && th.disappear) void sweepExpired(code) }, [code, tick, th.disappear])
@@ -57,7 +58,8 @@ export default function Chat() {
     else { const im = await prepImage(f); await sendMedia(code, { kind: 'image', ...im }, undefined, (p) => setBusy(`Sending photo… ${Math.round(p * 100)}%`)) }
   })
   const allMedia = useMemo(() => th.msgs.filter((m) => m.media && !m.deletedAt), [th.msgs])
-  const subtitle = tr ? <span className="font-semibold text-[var(--train)]">Training now · {Math.floor((now - Date.parse(tr.since)) / 60000)} min</span>
+  const subtitle = typing ? <span className="font-semibold text-[var(--fuel)]" data-typing>typing…</span>
+    : tr ? <span className="font-semibold text-[var(--train)]">Training now · {Math.floor((now - Date.parse(tr.since)) / 60000)} min</span>
     : <span className="inline-flex items-center gap-1">{muted && <BellOff size={11} data-muted-badge />}{th.disappear > 0 && <Timer size={11} data-disappear-badge />}{locOn() && s?.location?.now ? `${s.location.now === 'home' ? 'At home' : s.location.now === 'office' ? 'At the office' : 'Out'}` : peer?.couple ? 'Your partner' : 'Family'}</span>
   const menu = code ? [
     { icon: <Images size={22} />, label: 'Media & files', sub: `${allMedia.length} photos, videos and voice notes`, onClick: () => setMedia(true) },
@@ -77,12 +79,13 @@ export default function Chat() {
     </motion.div>)
   return (
     <ChatShell onBack={back} onPillClick={() => code && openSheet({ kind: 'person', code })} avatar={<PeerAvatar s={s} size={36} showTimer={false} />} title={peer?.name ?? 'Chat'} subtitle={subtitle} menu={menu}
-      composer={<Composer busy={busy} above={replyBar} focusKey={reply?.id} placeholder={`Message ${first}`} onSend={async (t) => { if (code) await run('', () => sendMsg(code, { kind: 'text', text: t }, withReply())) }} onFile={onFile} onVoice={(v) => code && run('Sending voice note…', () => sendMedia(code, { kind: 'voice', ...v }))} />}>
-      <MessageList dep={th.msgs.length}>
+      composer={<Composer busy={busy} above={replyBar} onType={(t) => { if (code) noteTyping(code, t) }} focusKey={reply?.id} placeholder={`Message ${first}`} onSend={async (t) => { if (code) stopTyping(code); if (code) await run('', () => sendMsg(code, { kind: 'text', text: t }, withReply())) }} onFile={onFile} onVoice={(v) => code && run('Sending voice note…', () => sendMedia(code, { kind: 'voice', ...v }))} />}>
+      <MessageList dep={th.msgs.length + (typing ? 0.5 : 0)}>
         {th.disappear > 0 && <div className="my-2 flex justify-center" data-disappear-note><button onClick={() => setTimerOpen(true)} className="flex items-center gap-1.5 rounded-full bg-secondary/80 px-3 py-1 text-[11.5px] text-muted-foreground"><Timer size={12} />New messages disappear after {disappearLabel(th.disappear)}. Memories stay.</button></div>}
         {!th.msgs.length && <div className="mt-16 flex flex-col items-center text-center text-muted-foreground"><Fx name="link" size={72} /><div className="mt-3 text-[16px] font-semibold text-foreground">Say hi to {first}</div><div className="mt-1 max-w-[260px] text-[13px]">Messages, photos and voice notes stay between the two of you.</div></div>}
         {th.msgs.map((m, i) => { const prev = th.msgs[i - 1]; const mine = m.from === th.me; const newDay = !prev || new Date(prev.at).toDateString() !== new Date(m.at).toDateString()
           return <div key={m.id} data-msg-id={m.id} className={cn('rounded-2xl transition-colors duration-500', flash === m.id && 'bg-[var(--move)]/15')}>{newDay && <DayDivider at={m.at} />}<Row m={m} me={th.me} mine={mine} tail={!prev || prev.from !== m.from || newDay || prev.kind === 'event'} sp={sp} onOpen={openAlbum} status={m === lastMine && !m.deletedAt ? (th.theirRead >= m.at ? 'Seen' : 'Sent') : undefined} drive={!!th.drive[m.id]} reactions={th.reactions[m.id]} onAction={() => { feedback('open'); setAct(m) }} onReply={() => { feedback('tap'); setReply(m) }} onJump={jump} /></div> })}
+        {typing && <TypingBubble />}
       </MessageList>
       <ActionSheet m={act} mine={!!act && act.from === th.me} myReaction={act ? th.reactions[act.id]?.find((r) => canonCode(r.code) === canonCode(th.me))?.emoji : undefined} onClose={() => setAct(null)}
         onReact={(e) => { const m = act; setAct(null); if (m && code) void react(code, m.id, e).catch((x) => toast((x as Error).message)) }}

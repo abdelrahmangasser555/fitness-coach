@@ -36,7 +36,15 @@ export function useToday() {
 // ---------- toast ----------
 let toastSet: ((s: string | null) => void) | null = null
 export function bindToast(f: (s: string | null) => void) { toastSet = f }
-export function toast(s: string) { toastSet?.(s); setTimeout(() => toastSet?.(null), 2200) }
+let toastTimer: ReturnType<typeof setTimeout> | undefined
+let toastTap: (() => void) | null = null
+/** Show a short message. `onClick` makes it tappable (e.g. open the chat it came from). */
+export function toast(s: string, opts: { onClick?: () => void; ms?: number } = {}) {
+  toastTap = opts.onClick ?? null; toastSet?.(s); clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => { toastTap = null; toastSet?.(null) }, opts.ms ?? (opts.onClick ? 3800 : 2200))
+}
+export function toastAction() { return toastTap }
+export function dismissToast() { clearTimeout(toastTimer); toastTap = null; toastSet?.(null) }
 
 // ---------- theme ----------
 export function getTheme(): 'dark' | 'light' { return (localStorage.getItem('fc.theme') as 'dark' | 'light') || 'dark' }

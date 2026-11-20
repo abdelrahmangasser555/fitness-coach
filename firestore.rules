@@ -238,6 +238,19 @@ service cloud.firestore {
           && request.resource.data.msg == resource.data.msg && request.resource.data.code == resource.data.code;
         allow delete: if signedIn() && resource.data.uid == uid();
       }
+      // presence (round 10): "has this chat open" + "typing", one doc per member (id = their card code).
+      // Ephemeral: the server clock stamps it, the push sender skips a member viewing the chat (fresh `at`).
+      match /presence/{pid} {
+        function members() { return membersAt(/databases/$(database)/documents/threads/$(id)); }
+        allow read: if signedIn() && includesUid(members());
+        allow create, update: if signedIn() && includesUid(members())
+          && request.resource.data.uid == uid() && cardUid(pid) == uid()
+          && (resource == null || resource.data.uid == uid())
+          && request.resource.data.keys().hasOnly(['uid', 'code', 'viewing', 'typing', 'at'])
+          && request.resource.data.viewing is bool && request.resource.data.typing is bool
+          && request.resource.data.at == request.time;
+        allow delete: if signedIn() && resource.data.uid == uid();
+      }
       match /reads/{rid} {
         function members() { return membersAt(/databases/$(database)/documents/threads/$(id)); }
         allow read: if signedIn() && includesUid(members());

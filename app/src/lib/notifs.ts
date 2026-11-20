@@ -33,7 +33,7 @@ export function notifications(peers: Peer[]): NItem[] {
     const muted = isMuted(peer.code) // a muted chat stays out of the feed (memories still show)
     for (const m of th.msgs) if (!muted && m.from !== th.me && m.at > since && isReal(m)) {
       const kind: NKind = m.kind === 'text' || m.kind === 'event' ? 'message' : m.kind
-      out.push({ id: 'd:' + m.id, kind, at: m.at, who: m.name || first, peer: peer.code, title: kind === 'kiss' ? 'sent you a kiss' : kind === 'nudge' ? 'nudged you 👋' : kind === 'media' ? (m.media?.kind === 'voice' ? 'sent a voice note' : m.media?.kind === 'video' ? 'sent a video' : 'sent a photo') : 'sent a message', text: kind === 'message' || kind === 'media' ? m.text : undefined, url: kind === 'nudge' ? 'progress?photo=1' : `dm?c=${encodeURIComponent(peer.code)}` })
+      out.push({ id: 'd:' + m.id, kind, at: m.at, who: m.name || first, peer: peer.code, title: kind === 'kiss' ? 'sent you a kiss' : kind === 'nudge' ? 'nudged you 👋' : kind === 'media' ? (m.media?.kind === 'voice' ? 'sent a voice note' : m.media?.kind === 'video' ? 'sent a video' : 'sent a photo') : 'sent a message', text: kind === 'message' || kind === 'media' ? m.text : undefined, url: `dm?c=${encodeURIComponent(peer.code)}` })
       srcRead['d:' + m.id] = th.myRead
     }
     for (const mem of memoriesOf('dm:' + peer.code)) if (mem.by !== th.me && mem.at > since) out.push({ id: 'm:' + mem.id, kind: 'memory', at: mem.at, who: mem.byName || first, peer: peer.code, title: 'added a memory', text: mem.title, url: `memories?s=dm:${encodeURIComponent(peer.code)}` })

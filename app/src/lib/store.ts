@@ -1,7 +1,7 @@
 // Personal data on Firestore, with the same get/put surface the screens already use.
 // Realtime listeners keep the in-memory map fresh. Offline reads and writes use Firestore's persistent cache.
 // Every subcollection document is `{ value, updatedAt }` so arrays (meals, notes, expenses) survive as values.
-import { doc, collection, onSnapshot, setDoc, deleteDoc, getDoc, type Unsubscribe } from 'firebase/firestore'
+import { doc, collection, onSnapshot, setDoc, deleteDoc, getDoc, disableNetwork, enableNetwork, type Unsubscribe } from 'firebase/firestore'
 import { auth, db } from './firebase'
 import { signedUrl, sniff, uploadMedia } from './media-store'
 import { shareCode } from './crypto'
@@ -45,6 +45,8 @@ class Store {
   outbox: { k: string; v: unknown }[] = []
   signal: { open?: boolean; chat?: number; hello?: boolean; at?: string } = {}
   rep: { entries: Record<string, Entry> } | null = null
+  /** Last value the server sent for each key, so a write the server refuses can roll back to it. */
+  private server: Record<string, Entry | undefined> = {}
   private listeners = new Set<() => void>()
   private unsubs: Unsubscribe[] = []
   private version = 0
@@ -83,7 +85,10 @@ class Store {
     const arm = () => { if (--left === 0 && gen === this.gen) { this.status.lastSync = Date.now(); this.status.syncing = false; this.emit() } }
     const apply = (k: string, v: unknown, t: string) => {
       if (!this.rep) return
-      if (this.rep.entries[k]?.pending) return
+      this.server[k] = v == null ? undefined : { v, t }
+      // keep my own unsent edit on screen; anything else (the coach verifying a meal, a new note, a plan)
+      // shows the moment Firestore delivers it, even if an earlier write of mine for this key failed
+      if (this.rep.entries[k]?.pending && this.outbox.some((o) => o.k === k)) return
       if (v == null) delete this.rep.entries[k]
       else this.rep.entries[k] = { v, t }
     }
@@ -116,7 +121,7 @@ class Store {
   private stop() { this.unsubs.forEach((u) => u()); this.unsubs = [] }
   async close() {
     this.stop(); this.gen++
-    this.syncId = null; this.rep = null; this.accountCode = null; this.outbox = []
+    this.syncId = null; this.rep = null; this.accountCode = null; this.outbox = []; this.server = {}
     this.emit()
   }
   async forget() { await this.close() }
@@ -157,6 +162,17 @@ class Store {
       }
     } catch (e) {
       this.status.error = (e as Error).message || 'Save failed'
+      // the server will never accept this write (rules / bad data): drop it so it can't block every later
+      // save, put back what the server has, and carry on with the rest. Network errors stay queued.
+      const code = (e as { code?: string }).code
+      if (code === 'permission-denied' || code === 'invalid-argument' || code === 'failed-precondition') {
+        const bad = this.outbox.shift()
+        if (bad && this.rep && !this.outbox.some((o) => o.k === bad.k)) {
+          const srv = this.server[bad.k]
+          if (srv) this.rep.entries[bad.k] = { ...srv }; else delete this.rep.entries[bad.k]
+        }
+        if (this.outbox.length) setTimeout(() => void this.flush(), 0)
+      }
     } finally {
       this.flushing = false
       this.emit()
@@ -212,4 +228,14 @@ class Store {
 
 export const store = new Store()
 window.addEventListener('online', () => { store.status.online = true; void store.flush() })
+// Phones freeze background tabs; the Firestore stream can come back stale and catch up slowly. When the app
+// returns after a while, restart the connection so coach changes made meanwhile land at once.
+let hiddenAt = 0
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return }
+  if (hiddenAt && Date.now() - hiddenAt > 30_000 && store.syncId) {
+    void (async () => { try { await disableNetwork(db); await enableNetwork(db) } catch { /* stays on the old stream */ } void store.flush() })()
+  }
+  hiddenAt = 0
+})
 window.addEventListener('offline', () => { store.status.online = false })

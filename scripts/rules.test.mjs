@@ -2,7 +2,7 @@
 //   npx firebase emulators:exec --only firestore,storage --project demo-fitness-coach "node scripts/rules.test.mjs"
 import fs from 'node:fs'
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing'
-import { doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, collection, addDoc } from 'firebase/firestore'
+import { doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, collection, addDoc, serverTimestamp, Timestamp } from 'firebase/firestore'
 
 const testEnv = await initializeTestEnvironment({
   projectId: 'demo-fitness-coach',
@@ -181,6 +181,29 @@ await check('location status is off by default, even for a partner', async () =>
   await assertSucceeds(updateDoc(doc(db, 'users/lena'), { 'profile.locationOn': false }))
   await assertFails(setDoc(doc(db, 'couples/FCLLLLLLLLLL_FCMMMMMMMMMM/shares/FCLLLLLLLLLL'), share))
   await assertSucceeds(setDoc(doc(db, 'couples/FCLLLLLLLLLL_FCMMMMMMMMMM/shares/FCLLLLLLLLLL'), { uid: 'lena', code: 'FC-LLLLL-LLLLL', name: 'Lena' }))
+})
+
+// ---------- round 10: chat presence (typing / viewing) ----------
+await check('presence: each member writes only their own doc, stamped by the server clock', async () => {
+  await testEnv.withSecurityRulesDisabled(async (x) => {
+    await setDoc(doc(x.firestore(), 'cards/FCPA'), { uid: 'alice', code: 'FC-PA' })
+    await setDoc(doc(x.firestore(), 'cards/FCPB'), { uid: 'bob', code: 'FC-PB' })
+    await setDoc(doc(x.firestore(), 'threads/DM_PA_PB'), { memberUids: ['alice', 'bob'] })
+  })
+  const a = alice().firestore(), b = bob().firestore(), c = testEnv.authenticatedContext('cara').firestore()
+  const mine = { uid: 'alice', code: 'FC-PA', viewing: true, typing: true, at: serverTimestamp() }
+  await assertSucceeds(setDoc(doc(a, 'threads/DM_PA_PB/presence/FCPA'), mine))
+  await assertSucceeds(getDoc(doc(b, 'threads/DM_PA_PB/presence/FCPA')))
+  await assertFails(getDocs(collection(c, 'threads/DM_PA_PB/presence')))
+  // not someone else's doc, not as someone else, not with a made-up time or extra fields
+  await assertFails(setDoc(doc(b, 'threads/DM_PA_PB/presence/FCPA'), { ...mine, uid: 'bob' }))
+  await assertFails(setDoc(doc(a, 'threads/DM_PA_PB/presence/FCPB'), mine))
+  await assertFails(setDoc(doc(a, 'threads/DM_PA_PB/presence/FCPA'), { ...mine, at: Timestamp.fromMillis(Date.now() + 3600_000) }))
+  await assertFails(setDoc(doc(a, 'threads/DM_PA_PB/presence/FCPA'), { ...mine, text: 'hi' }))
+  await assertFails(setDoc(doc(a, 'threads/DM_PA_PB/presence/FCPA'), { ...mine, typing: 'yes' }))
+  await assertFails(setDoc(doc(c, 'threads/DM_PA_PB/presence/FCPC'), { ...mine, uid: 'cara', code: 'FC-PC' }))
+  await assertSucceeds(setDoc(doc(a, 'threads/DM_PA_PB/presence/FCPA'), { ...mine, viewing: false, typing: false }))
+  await assertFails(deleteDoc(doc(b, 'threads/DM_PA_PB/presence/FCPA')))
 })
 
 await testEnv.cleanup()

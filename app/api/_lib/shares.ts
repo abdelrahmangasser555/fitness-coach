@@ -43,7 +43,7 @@ function derive(S: Bag, p: any, cfgRaw: unknown, t: string) {
   const input: PointsInput = { today: t, start: p?.startDate && p.startDate <= t ? p.startDate : t, day, body, kcalTarget: kcalT, sessions }
   const points = pointsSummary(input, normalizePoints(cfgRaw))
   const ws = L.weekScore({ today: t, start: t, day, body, kcalTarget: kcalT })
-  const streaks = { gym: { days: st.gym.days, alive: st.gym.alive, atRisk: st.gym.atRisk, best: st.gym.best, doneToday: st.gym.doneToday }, snap: { days: st.snap.days, best: st.snap.best, doneToday: st.snap.doneToday }, food: { weeks: st.food.weeks, best: st.food.best, atRisk: st.food.atRisk }, week: { ...ws, score: points?.week ?? 0 } }
+  const streaks = { gym: { days: st.gym.days, alive: st.gym.alive, atRisk: st.gym.atRisk, best: st.gym.best, doneToday: st.gym.doneToday }, snap: { days: st.snap.days, best: st.snap.best, doneToday: st.snap.doneToday }, food: { weeks: st.food.weeks, best: st.food.best, atRisk: st.food.atRisk }, week: { ...ws, score: points?.total ?? points?.week ?? 0 } }
   const meals: any[] = day(t)?.meals ?? []
   const tp = (val(S, `plan:${t}`) as any)?.targets
   const sum = (f: string) => meals.reduce((a, m) => a + (Number(m[f]) || 0), 0)

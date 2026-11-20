@@ -90,7 +90,7 @@ export function Sheet({ open, onClose, title, children, tall }: { open: boolean;
               <div className="text-[17px] font-semibold">{title}</div>
               <button aria-label="Close" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-full bg-secondary text-muted-foreground"><X size={16} /></button>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-2 [-webkit-overflow-scrolling:touch] [touch-action:pan-y]" onPointerDownCapture={(e) => e.stopPropagation()}>{children}</div>
+            <div data-sheet-body className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-2 [-webkit-overflow-scrolling:touch] [touch-action:pan-y]" onPointerDown={(e) => e.stopPropagation()}>{children}</div>
           </motion.div>
         </div>
       )}

@@ -19,12 +19,12 @@ import { createFamily, familyInviteLink, joinFamily, leaveFamily, linkPartner, p
 import { GROUP_ICONS, TIERS, TIER_LABEL, createGroup, groupImage, groupInviteLink, joinGroup, leaveGroup, peekGroup, rank, removeMember, setRole, updateGroup, useGroup, type GroupIcon, type GroupView, type Member, type Tier } from '@/lib/groups'
 import { canonCode, findCode } from '@/lib/crypto'
 import { Pts } from './currency'
-import { PointsDrawer, PointsPreview } from './points-system'
+import { PeriodMeta, PointsDrawer, PointsPreview } from './points-system'
 import { SpaceTools } from './space-tools'
 import { useBoards, type Board } from '@/lib/boards'
 import { defaultPoints, sharePoints, type PointsConfig } from '@/lib/points'
 import { store } from '@/lib/store'
-import { K, type Profile } from '@/lib/model'
+import { K, today, type Profile } from '@/lib/model'
 
 const files = import.meta.glob('../assets/groups/*.webp', { eager: true, import: 'default' }) as Record<string, string>
 export const groupIconSrc = (n: string, size = 96) => files[`../assets/groups/g-${n}-${size > 64 ? 192 : 96}.webp`] ?? files['../assets/groups/g-squad-192.webp']
@@ -57,7 +57,7 @@ export interface Row { code: string; name: string; share?: Share; me?: boolean; 
 function RowAvatar({ r, size, myAvatar, ring }: { r: Row; size: number; myAvatar?: string; ring?: string }) {
   return r.me ? <ShareAvatar s={r.share} local={{ id: myAvatar, sex: r.share?.sex }} size={size} ring={ring} /> : r.share ? <PeerAvatar s={r.share} size={size} ring={ring} showTimer={false} /> : <ShareAvatar size={size} ring={ring} />
 }
-const pts = (r: Row) => <Pts value={r.pts !== undefined ? r.pts : sharePoints(r.share)} size={12} numClass="text-[12px]" />
+const pts = (r: Row) => <Pts value={r.pts !== undefined ? r.pts : sharePoints(r.share, today())} size={12} numClass="text-[12px]" />
 export function Leaderboard({ rows, myAvatar, onOpen, empty }: { rows: Row[]; myAvatar?: string; onOpen?: (r: Row) => void; empty?: string }) {
   if (!rows.length) return <div className="py-4 text-center text-[13px] text-muted-foreground">{empty ?? 'No competitors yet'}</div>
   const top = rows.slice(0, 3); const order = top.length === 3 ? [1, 0, 2] : top.length === 2 ? [1, 0] : [0]
@@ -106,7 +106,7 @@ export function FamilyBoard() {
     <Card className="mt-2" data-family-board>
       <div className="flex items-center gap-2">
         <FamilyPic image={tv.family.image} name={tv.family.name} size={44} owner={!!tv.family.owner} />
-        <div className="min-w-0 flex-1"><div className="truncate text-[16px] font-bold">{tv.family.name}</div><div className="text-[11.5px] text-muted-foreground">{rows.length} member{rows.length === 1 ? '' : 's'} · this week’s ranking</div></div>
+        <div className="min-w-0 flex-1"><div className="truncate text-[16px] font-bold">{tv.family.name}</div><div className="text-[11.5px] text-muted-foreground">{rows.length} member{rows.length === 1 ? '' : 's'} · {board ? <PeriodMeta cfg={board.cfg} /> : 'ranking'}</div></div>
         <Button size="sm" variant="secondary" onClick={() => openCtx({ kind: 'invite', type: 'f', code: tv.family!.code })} data-invite-family><QrCode size={14} /> Invite</Button>
       </div>
       <Leaderboard rows={rows} myAvatar={p?.avatar} onOpen={(r) => (r.me ? go('progress') : openSheet({ kind: 'person', code: r.code, ctx: { kind: 'family', code: tv.family!.code } }))} empty="Invite your family to start ranking" />
@@ -126,7 +126,7 @@ export function GroupBoard({ code }: { code: string }) {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5"><span className="truncate text-[17px] font-bold">{g.name}</span><TierEmblem tier={g.tier} size={26} /></div>
           {g.desc && <p className="mt-0.5 line-clamp-2 text-[12.5px] text-muted-foreground">{g.desc}</p>}
-          <div className="mt-0.5 text-[11.5px] text-muted-foreground">{g.members.length} member{g.members.length === 1 ? '' : 's'}{g.me ? ` · you’re ${g.me.plays ? 'competing' : 'the admin'}` : ''}</div>
+          <div className="mt-0.5 text-[11.5px] text-muted-foreground">{g.members.length} member{g.members.length === 1 ? '' : 's'}{g.me ? ` · you’re ${g.me.plays ? 'competing' : 'the admin'}` : ''}{board ? <> · <PeriodMeta cfg={board.cfg} /></> : null}</div>
         </div>
         <Button size="sm" variant="secondary" onClick={() => openCtx({ kind: 'invite', type: 'g', code: g.code })} data-invite-group><QrCode size={14} /></Button>
       </div>

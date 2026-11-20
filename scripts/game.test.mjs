@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { adjustRest, gameFromEntries, levelOf, placeOf, ranksFor, xpRates } from '../app/src/lib/game.ts'
-import { defaultPoints, normalizePoints, pointsLedger, pointsSummary, sharePoints, POINT_ITEMS } from '../app/src/lib/points.ts'
+import { addMonths, defaultPoints, daysLeftLabel, normalizePoints, periodWindow, pointsLedger, pointsSummary, sharePoints, POINT_ITEMS } from '../app/src/lib/points.ts'
 
 assert.equal(adjustRest(40, -15), 25)
 assert.equal(adjustRest(20, -15), 15)
@@ -64,8 +64,32 @@ const outOnly = pointsLedger(input, { ...cfg, streak3Outside: true }, '2026-11-1
 assert.equal(outOnly.filter((e) => e.k === 'streak3').length, 1)
 const sum = pointsSummary(input, cfg)
 assert.equal(sum.week, 3 * cfg.values.trainOut + cfg.values.trainIn + cfg.values.eatDay + cfg.values.streak3)
-assert.equal(sharePoints({ points: sum }, 'week', T), sum.week)
-assert.equal(sharePoints({ points: sum }, 'week', '2026-11-28'), 0, 'stale week reads 0')
-assert.equal(sharePoints({ streaks: { week: { score: 7 } } }), 7, 'old shares still readable')
+assert.equal(sum.total, sum.week, 'a default week period totals the same window')
+assert.equal(sum.ps, '2026-11-14')
+assert.equal(sum.pe, '2026-11-20')
+assert.equal(sharePoints({ points: sum }, T, cfg), sum.total)
+assert.equal(sharePoints({ points: sum }, '2026-11-28', cfg), 0, 'a share from the previous period reads 0')
+assert.equal(sharePoints({ points: { week: 5, ws: '2026-11-14' } }, T), 5, 'old week shares still rank on a weekly board')
+assert.equal(sharePoints({ streaks: { week: { score: 7 } } }), 7, 'pre-Points shares still readable')
+assert.equal(sharePoints({ points: sum }, T, { ...cfg, period: 'month' }), 0, 'a week share is not this month’s total')
+const resetCfg = { ...cfg, anchor: '2026-11-18' }
+const reset = pointsSummary(input, resetCfg)
+assert.equal(reset.ps, '2026-11-18')
+assert.equal(reset.pe, '2026-11-24')
+assert.equal(reset.total, 0, 'a reset drops the running total')
+assert.ok(reset.log.some((e) => e.d < '2026-11-18'), 'the log keeps points from before the reset')
 assert.equal(pointsLedger(input, normalizePoints({ v: 1, values: { trainOut: 0 } }), '2026-11-14').filter((e) => e.k === 'trainOut').length, 0, 'an emptied wheel awards nothing')
-console.log('game ok', g.xp, 'level', g.level.level, '· points ok', sum.week)
+const nov20 = '2026-11-20'
+assert.deepEqual(periodWindow(nov20, { period: 'week' }), { period: 'week', start: '2026-11-14', end: '2026-11-20', daysLeft: 0 })
+assert.equal(daysLeftLabel(0), 'Ends today')
+assert.equal(daysLeftLabel(12), '12 days left')
+assert.deepEqual(periodWindow(nov20, { period: 'month' }), { period: 'month', start: '2026-11-01', end: '2026-11-30', daysLeft: 10 })
+assert.deepEqual(periodWindow(nov20, { period: 'half' }), { period: 'half', start: '2026-07-01', end: '2026-12-31', daysLeft: 41 })
+assert.deepEqual(periodWindow(nov20, { period: 'year' }), { period: 'year', start: '2026-01-01', end: '2026-12-31', daysLeft: 41 })
+assert.deepEqual(periodWindow(nov20, { period: 'week', anchor: nov20 }), { period: 'week', start: nov20, end: '2026-11-26', daysLeft: 6 })
+assert.equal(periodWindow(nov20, { period: 'month', anchor: '2026-10-05' }).start, '2026-11-05')
+assert.equal(addMonths('2026-01-31', 1), '2026-02-28')
+assert.equal(addMonths('2024-01-31', 1), '2024-02-29')
+assert.equal(normalizePoints({ period: 'nope', anchor: 'soon' }).period, 'week')
+assert.equal(normalizePoints({ period: 'year', anchor: '2026-01-01' }).anchor, '2026-01-01')
+console.log('game ok', g.xp, 'level', g.level.level, '· points ok', sum.week, 'period', sum.total)

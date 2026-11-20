@@ -87,7 +87,7 @@ Partner codes stay one-way. Document ids are the canonical code (no dashes).
 | `couples/{codeA_codeB}` | the two `memberUids` | a member. `shares/{code}` is that member’s privacy-filtered snapshot |
 | `families/{FAM…}` | any signed-in user can read the name (the code is the invite). Shares and memories: members only | owner edits the name; a non-member adds only themselves; share fields must match that user’s privacy toggles |
 | `groups/{GRP…}` | meta is readable with the code. `shares` and `roles`: members | owner or `adminUids` edit meta, roles, kicks. Join adds only yourself and only if you are not in `kickedUids` |
-| `threads/DM_{code}_{code}` | the two members | messages: create by the author; the sender may only overwrite their own message with a `deletedAt` placeholder (same id/from/at) or delete it. `reactions/{msgId}__{code}`: the owner creates/changes/removes their own (emoji ≤16 chars). Thread doc `disappear {sec,by,name,at}` is set by either member. Reads and memories are the author’s |
+| `threads/DM_{code}_{code}` | the two members | messages: create by the author; the sender may only overwrite their own message with a `deletedAt` placeholder (same id/from/at) or delete it. `reactions/{msgId}__{code}`: the owner creates/changes/removes their own (emoji ≤16 chars). Thread doc `disappear {sec,by,name,at}` is set by either member. Reads and memories are the author’s. `presence/{code}` `{uid, code, viewing, typing, at}`: each member writes only their own doc (id = their canonical card code), `at` must be the server time; members read. Ephemeral: "typing…" shows for 6 s after the last update heard, "viewing" counts for 50 s |
 | `workouts/{id}` | any signed-in user who knows the id | the `ownerUid`. Link shape `#/w/wk_{id}` |
 | `legacy/{canonSyncId}` | nobody (Admin SDK only) | migration script |
 | `deletions/{uid}` | nobody | Admin SDK |
@@ -127,7 +127,7 @@ All coach routes take `Authorization: Bearer $COACH_API_TOKEN` and JSON `{ args,
 | Method | Path | Who |
 |---|---|---|
 | POST | `/api/coach/:cmd` | coach bot. Commands match `scripts/coach.mjs` |
-| POST | `/api/notify` | signed-in member of a thread. Body `{ threadId, title, body, url, type }`. Sends FCM to the other member, unless that member muted the thread (`users/{uid}.profile.mutedThreads` contains `threadId`; response counts it in `muted`) |
+| POST | `/api/notify` | signed-in member of a thread. Body `{ threadId, title, body, url, type }`. Sends FCM to the other member, unless that member muted the thread (`users/{uid}.profile.mutedThreads` contains `threadId`; response counts it in `muted`), or has that chat open right now (their `threads/{id}/presence` doc says `viewing` and is < 50 s old; counted in `active`). Response `{pushed, recipients, muted, active}`. The notification tag is `${type}:${threadId}`, so a newer message replaces the older one. Message/kiss/nudge urls are `#/dm?c={sender code}` so a tap opens that chat |
 | POST | `/api/chat` | signed-in thread member. Body `{ op: 'delete', threadId, msgId }`. Only the sender (`uid`). Deletes the message's S3 media, then overwrites the doc with `{id, from, name, kind, at, uid, deletedAt}`. Returns `{ ok, deletedAt, media }` |
 | POST | `/api/account/delete` | the signed-in user. Deletes Firestore, the user's S3 prefix, Auth, and memberships |
 | POST | `/api/account/claim` | the signed-in user. Body `{ syncId }`. Copies `legacy/{canon}` onto this uid. Idempotent for the same uid. Does not delete here.now or the legacy doc |

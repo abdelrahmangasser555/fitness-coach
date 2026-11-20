@@ -209,11 +209,22 @@ export function useFastSync(on = true) {
 const TYPING_SHOW_MS = 6000
 type Pres = { viewing: boolean; typing: boolean }
 const presState = new Map<string, Pres & { last: number; idle?: ReturnType<typeof setTimeout> }>()
+// Presence writes for one chat go out one at a time and always carry the latest state, so a slow early write
+// (the first one may create the thread) can't land after a newer one and undo "typing".
+const presBusy = new Map<string, { again: boolean }>()
 async function writePresence(peer: string, patch: Partial<Pres>) {
   const me = myCodeSync(); if (!me || !peer) return
   const cur = presState.get(peer) ?? { viewing: false, typing: false, last: 0 }
   Object.assign(cur, patch); presState.set(peer, cur)
-  try { await putSpace(await dmSpace(peer), `pr:${canonCode(me)}`, { code: me, viewing: cur.viewing, typing: cur.typing }) } catch { /* ephemeral: next beat retries */ }
+  const busy = presBusy.get(peer); if (busy) { busy.again = true; return }
+  const b = { again: true }; presBusy.set(peer, b)
+  try {
+    while (b.again) {
+      b.again = false
+      const s = presState.get(peer) ?? cur
+      try { await putSpace(await dmSpace(peer), `pr:${canonCode(me)}`, { code: me, viewing: s.viewing, typing: s.typing }) } catch { /* ephemeral: next beat retries */ }
+    }
+  } finally { presBusy.delete(peer) }
 }
 /** The composer changed: tell the other person I'm typing (throttled), and stop after a pause. */
 export function noteTyping(peer: string, text: string) {

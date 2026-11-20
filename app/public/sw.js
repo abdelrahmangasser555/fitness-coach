@@ -46,12 +46,17 @@ function chatOf(u) {
   const m = /#\/dm\?(?:.*&)?c=([^&]+)/.exec(u || '')
   try { return m ? decodeURIComponent(m[1]).replace(/[^A-Za-z0-9]/g, '').toUpperCase() : null } catch { return null }
 }
+// The screen each window reports (hash routes don't update Client.url), by client id.
+const screens = new Map()
+self.addEventListener('message', (e) => {
+  if (e.data && e.data.type === 'screen' && e.source && e.source.id) screens.set(e.source.id, String(e.data.url || ''))
+})
 // A chat push while that very chat is open and visible on this device: nothing to show (it's on screen).
 function onScreen(url) {
   const chat = chatOf(url)
   if (!chat) return Promise.resolve(false)
   return self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-    .then((list) => list.some((c) => c.visibilityState === 'visible' && chatOf(c.url) === chat))
+    .then((list) => list.some((c) => c.visibilityState === 'visible' && chatOf(screens.has(c.id) ? screens.get(c.id) : c.url) === chat))
     .catch(() => false)
 }
 

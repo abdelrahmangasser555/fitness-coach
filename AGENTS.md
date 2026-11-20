@@ -580,3 +580,13 @@ New files: `app/src/lib/{peers,coachchat,media,today-workout}.ts`, `app/src/comp
   * The memory shape (`photos: Media[]`) didn't change, so the rules didn't either.
 * **Group / family pictures:** `ImagePick`, the family create form and `FamilyPic` use `usePhotoSource`. They're still stored as the small square JPEG data URL (`groupImage`, ≤10 KB) on the space doc.
 * **Tests:** `scripts/verify_round9.mjs` (5 checks). Screens are in `screenshots/r9-*.png`.
+
+## Round 10 status (19 Nov 2026) — typing, chat presence, deep links, live coach updates
+
+- **Typing indicator**: `noteTyping/stopTyping/useTyping` in `lib/peers.ts` write `threads/{id}/presence/{myCanonCode}` (throttled to one write per 3 s, stops after 4 s idle or on send). Chat header shows "typing…" plus a `TypingBubble`; the person sheet's Chat button shows it too (there is no chat list). Presence writes per chat are serialised and always send the latest state (a slow first write that creates the thread used to land after "typing" and undo it).
+- **No notifications from the chat you're in**: `useChatPresence` keeps `viewing` true (20 s heartbeat, false on leave/hide). `/api/notify` skips the push when the recipient's presence is viewing and < 50 s old. The service worker also drops a push for the chat that is on screen: the page posts `{type:'screen', url}` on every hash change (Client.url does not follow hash routes). In-app banners are not shown for the open chat.
+- **Deep links**: push urls and in-app banners for messages/kisses/nudges open `#/dm?c={code}`. notificationclick reuses a visible window (posts `open`), else opens one.
+- **Live coach updates**: the store already listens in realtime. Fixed: a pending key no longer ignores server values once its write is out of the outbox; a refused write (permission-denied / invalid-argument / failed-precondition) rolls back and no longer blocks the outbox; after > 30 s hidden the Firestore stream restarts on return. Verified: `/api/coach/verify` lands in the open app and on the partner card without reload.
+- **Today meals hidden**: the static planned-meals block moved to `components/planned-meals.tsx` (not rendered). Meals and the store are still pending.
+- Repo: PR #6 accidentally committed a `node_modules` symlink pointing at itself; it is removed and `.gitignore` now ignores `node_modules` (file or dir).
+- Test: `scripts/verify_round10.mjs` (two throwaway users on the emulator). Real-phone push untested.

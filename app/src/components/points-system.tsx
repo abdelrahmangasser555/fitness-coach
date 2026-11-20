@@ -117,7 +117,7 @@ function WheelCard({ item, value, onChange, readOnly, extra }: { item: PointItem
   const [info, setInfo] = useState(false)
   const f = value / item.max
   return (
-    <div className="relative overflow-hidden rounded-[24px] bg-secondary/55 p-3 ring-1 transition-colors" style={{ boxShadow: f ? `inset 0 0 0 1px color-mix(in oklab, ${item.color} ${Math.round(20 + f * 50)}%, transparent)` : undefined }} data-point-item={item.key}>
+    <div className="relative isolate overflow-hidden rounded-[24px] bg-secondary/55 p-3 ring-1 transition-colors" style={{ boxShadow: f ? `inset 0 0 0 1px color-mix(in oklab, ${item.color} ${Math.round(20 + f * 50)}%, transparent)` : undefined }} data-point-item={item.key}>
       <div className="flex items-start justify-between gap-1">
         <div className="min-w-0"><div className="truncate text-[13.5px] font-bold leading-tight">{item.title}</div><div className="text-[11px] text-muted-foreground">{value ? (f >= 1 ? 'Fully charged' : f >= 0.5 ? 'Charged' : 'Low charge') : 'Off'}</div></div>
         <button onClick={() => setInfo(true)} className="-mr-1 -mt-1 grid h-7 w-7 shrink-0 place-items-center rounded-full text-muted-foreground" aria-label="Info"><Info size={14} /></button>
@@ -205,7 +205,7 @@ export function PointsDrawer({ open, onClose, initial, onSave, title, canEdit = 
         <PointsEditor value={cfg} onChange={setCfg} readOnly={!canEdit} />
       </div>
       {canEdit && (
-        <div className="pointer-events-none sticky bottom-0 -mx-5 mt-[-6.5rem] bg-gradient-to-t from-popover via-popover to-transparent px-5 pb-1 pt-6">
+        <div className="pointer-events-none sticky bottom-0 z-30 -mx-5 mt-[-6.5rem] bg-gradient-to-t from-popover via-popover to-transparent px-5 pb-1 pt-6">
           {askReset && (
             <div className="pointer-events-auto mb-2 rounded-2xl bg-secondary p-3 text-[13px]" data-reset-confirm>
               <p className="font-semibold">Start a new period from today?</p>

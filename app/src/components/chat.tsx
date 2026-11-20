@@ -127,7 +127,7 @@ export function Lightbox({ url, onClose }: { url: string | null; onClose: () => 
 }
 
 /** Composer: + (photo / video / camera), auto-growing text, mic (tap to record, or hold and release to send) or send. */
-export function Composer({ onSend, onFile, onVoice, placeholder = 'Message', allowVideo = true, allowVoice = true, busy, above, focusKey }: { onSend: (t: string) => Promise<void> | void; onFile?: (f: File, kind: 'image' | 'video') => void; onVoice?: (v: { bytes: Uint8Array; mime: string; dur: number }) => void; placeholder?: string; allowVideo?: boolean; allowVoice?: boolean; busy?: string | null; above?: ReactNode; focusKey?: string }) {
+export function Composer({ onSend, onFile, onVoice, placeholder = 'Message', allowVideo = true, allowVoice = true, busy, above, focusKey, onType }: { onType?: (text: string) => void; onSend: (t: string) => Promise<void> | void; onFile?: (f: File, kind: 'image' | 'video') => void; onVoice?: (v: { bytes: Uint8Array; mime: string; dur: number }) => void; placeholder?: string; allowVideo?: boolean; allowVoice?: boolean; busy?: string | null; above?: ReactNode; focusKey?: string }) {
   const [text, setText] = useState(''); const [plus, setPlus] = useState(false); const ta = useRef<HTMLTextAreaElement>(null)
   const img = useRef<HTMLInputElement>(null); const vid = useRef<HTMLInputElement>(null); const cam = useRef<HTMLInputElement>(null)
   const rec = useRef<VoiceRecorder | null>(null); const [recording, setRecording] = useState<number | null>(null); const [now, setNow] = useState(Date.now()); const down = useRef(0)
@@ -135,7 +135,7 @@ export function Composer({ onSend, onFile, onVoice, placeholder = 'Message', all
   useEffect(() => { const el = ta.current; if (!el) return; el.style.height = 'auto'; el.style.height = Math.min(140, el.scrollHeight) + 'px' }, [text])
   // focus the text box when a reply is picked (focusKey changes)
   useEffect(() => { if (focusKey) ta.current?.focus() }, [focusKey])
-  const send = async () => { const t = text.trim(); if (!t) return; setText(''); await onSend(t); ta.current?.focus() }
+  const send = async () => { const t = text.trim(); if (!t) return; setText(''); onType?.(''); await onSend(t); ta.current?.focus() }
   const startRec = async () => { try { rec.current = new VoiceRecorder(); await rec.current.start(); setRecording(Date.now()); setNow(Date.now()) } catch { toast('Allow the microphone to record a voice note'); rec.current = null } }
   const stopRec = async (sendIt: boolean) => { const r = rec.current; rec.current = null; setRecording(null); if (!r) return; if (!sendIt) { r.cancel(); return } const v = await r.stop(); if (v) onVoice?.(v); else toast('Too short, hold a little longer') }
   useEffect(() => { if (recording != null && now - recording > 120_000) void stopRec(true) }, [now])
@@ -160,10 +160,21 @@ export function Composer({ onSend, onFile, onVoice, placeholder = 'Message', all
       <input ref={cam} type="file" accept="image/*" capture="environment" className="hidden" onChange={pick('image')} />
       <div className="flex items-end gap-1.5 rounded-[28px] bg-card p-1.5 ring-1 ring-border">
         {onFile && <button aria-label="Add photo or video" data-plus onClick={() => setPlus(!plus)} className={cn('grid h-11 w-11 shrink-0 place-items-center rounded-full bg-secondary transition', plus && 'rotate-45')}><Plus size={22} /></button>}
-        <textarea ref={ta} data-composer rows={1} value={text} dir="auto" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); void send() } }} placeholder={placeholder} className="max-h-[140px] min-h-[44px] flex-1 resize-none bg-transparent px-2 py-2.5 text-[16px] leading-snug outline-none placeholder:text-muted-foreground" />
+        <textarea ref={ta} data-composer rows={1} value={text} dir="auto" onChange={(e) => { setText(e.target.value); onType?.(e.target.value) }} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); void send() } }} placeholder={placeholder} className="max-h-[140px] min-h-[44px] flex-1 resize-none bg-transparent px-2 py-2.5 text-[16px] leading-snug outline-none placeholder:text-muted-foreground" />
         {text.trim() || !allowVoice || !onVoice
           ? <button aria-label="Send" data-send onClick={send} disabled={!text.trim()} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[var(--move)] to-[var(--move-2)] text-white disabled:opacity-40"><SendHorizontal size={19} /></button>
           : <button aria-label="Record voice note" data-mic onPointerDown={() => { down.current = Date.now(); void startRec(); window.addEventListener('pointerup', () => { if (Date.now() - down.current > 450) void stopRec(true) }, { once: true }) }} className="grid h-11 w-11 shrink-0 touch-none place-items-center rounded-full bg-foreground text-background"><Mic size={20} /></button>}
+      </div>
+    </div>
+  )
+}
+
+/** WhatsApp-style "typing" bubble: three dots bouncing in an incoming bubble. */
+export function TypingBubble() {
+  return (
+    <div className="mt-1 flex justify-start" data-typing-bubble>
+      <div className="flex items-center gap-1 rounded-[22px] rounded-bl-md bg-card px-4 py-3 shadow-sm">
+        {[0, 1, 2].map((i) => <motion.span key={i} className="h-2 w-2 rounded-full bg-muted-foreground" animate={{ y: [0, -4, 0], opacity: [0.45, 1, 0.45] }} transition={{ duration: 0.9, repeat: Infinity, delay: i * 0.15 }} />)}
       </div>
     </div>
   )

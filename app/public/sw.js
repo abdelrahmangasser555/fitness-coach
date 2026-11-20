@@ -29,7 +29,7 @@ self.addEventListener('push', (e) => {
   const p = d.notification || d.data || d
   const title = p.title || d.title || 'Fitness Coach'
   const url = p.url || d.fcmOptions && d.fcmOptions.link || d.url || '#/today'
-  e.waitUntil(self.registration.showNotification(title, {
+  e.waitUntil(onScreen(url).then((here) => here ? undefined : self.registration.showNotification(title, {
     body: p.body || d.body || '',
     icon: p.icon || d.icon || 'icons/n-today.png',
     badge: 'icons/badge-96.png',
@@ -38,15 +38,36 @@ self.addEventListener('push', (e) => {
     renotify: true,
     data: { url },
     actions: d.actions || [],
-  }))
+  })))
 })
+
+// "#/dm?c=FC-AB12-…" → "FCAB12…" (the chat a URL points at), or null
+function chatOf(u) {
+  const m = /#\/dm\?(?:.*&)?c=([^&]+)/.exec(u || '')
+  try { return m ? decodeURIComponent(m[1]).replace(/[^A-Za-z0-9]/g, '').toUpperCase() : null } catch { return null }
+}
+// The screen each window reports (hash routes don't update Client.url), by client id.
+const screens = new Map()
+self.addEventListener('message', (e) => {
+  if (e.data && e.data.type === 'screen' && e.source && e.source.id) screens.set(e.source.id, String(e.data.url || ''))
+})
+// A chat push while that very chat is open and visible on this device: nothing to show (it's on screen).
+function onScreen(url) {
+  const chat = chatOf(url)
+  if (!chat) return Promise.resolve(false)
+  return self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    .then((list) => list.some((c) => c.visibilityState === 'visible' && chatOf(screens.has(c.id) ? screens.get(c.id) : c.url) === chat))
+    .catch(() => false)
+}
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close()
   const target = (e.action && e.notification.data && e.notification.data[e.action]) || (e.notification.data && e.notification.data.url) || '#/today'
   const full = new URL(self.registration.scope).href.replace(/#.*$/, '') + target.replace(/^\.?\/?/, '')
+  // open the app right on that screen (a message opens its chat): reuse an open window, else open one
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-    for (const c of list) { if ('focus' in c) { c.postMessage({ type: 'open', url: target }); return c.focus() } }
+    const c = list.find((x) => x.visibilityState === 'visible') || list[0]
+    if (c) { c.postMessage({ type: 'open', url: target }); return 'focus' in c ? c.focus() : undefined }
     return self.clients.openWindow(full)
   }))
 })

@@ -8,11 +8,10 @@ import { Quests, XpMini } from '@/components/me-game'
 import { BRAND } from '@/config/branding'
 import { Fx, type FxName } from '@/components/fx'
 import { useKey, useStoreVersion } from '@/lib/hooks'
-import { go, getDay, getPlan, useDay, useProfile, useToday, money } from '@/lib/app'
+import { go, getDay, getPlan, useDay, useProfile, useToday } from '@/lib/app'
 import { openSheet } from '@/lib/sheets'
 import { openCtx } from '@/lib/ctx'
-import { K, adaptiveTarget, baseTargets, fmtDate, gymWindow, locationOn, sessionFor, type BodyDay, type CoachNote, type DayPlan, type Pantry } from '@/lib/model'
-import { autoPlan } from '@/lib/planner'
+import { K, adaptiveTarget, baseTargets, fmtDate, gymWindow, locationOn, sessionFor, type BodyDay, type CoachNote, type DayPlan } from '@/lib/model'
 import { InstallCard } from '@/screens/More'
 import { NotifyCard } from '@/components/notify'
 import { CoachTimer } from '@/components/coach-timer'
@@ -33,7 +32,6 @@ export default function Today() {
   const date = useToday()
   const day = useDay(date)
   const coachPlan = useKey<DayPlan>(K.plan(date))
-  const pantry = useKey<Pantry>(K.pantry)
   const notes = useKey<CoachNote[]>(K.notes)
   const body = useKey<BodyDay>(K.body(date))
   const loc = nowLoc(date) ?? day?.location
@@ -50,7 +48,6 @@ export default function Today() {
   const tProt = coachPlan?.targets?.protein ?? base.protein
   const trainMin = (day?.workouts ?? []).reduce((a, w) => a + w.minutes, 0)
   const { isGymDay } = sessionFor(p, date, loc)
-  const plan = coachPlan ?? autoPlan(p, date, tKcal, tProt, pantry, loc)
   const hour = new Date().getHours()
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
   const note = notes?.[notes.length - 1]
@@ -135,20 +132,7 @@ export default function Today() {
         {(day?.workouts?.length ?? 0) > 0 && <div className="relative mt-3 text-[12.5px] text-[var(--train)]">✓ Logged: {day!.workouts.map((w) => `${w.title} (${w.minutes} min)`).join(', ')}</div>}
       </Card>
 
-      <SectionTitle sub={plan.by === 'coach' ? 'Planned by your coach' : 'Auto plan, your coach refines it daily'} action={<Chip tone={plan.by === 'coach' ? 'fuel' : 'muted'}>{tKcal} kcal</Chip>}>Today’s meals</SectionTitle>
-      <Card className="divide-y divide-border p-0">
-        {plan.meals.map((m, i) => (
-          <div key={i} className="flex items-start gap-3 px-4 py-3.5">
-            <div className="mt-0.5 w-14 shrink-0"><div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{m.slot}</div><div className="num text-[12px] text-muted-foreground">{m.time}</div></div>
-            <div className="min-w-0 flex-1">
-              <div className="font-semibold leading-snug">{m.title}</div>
-              {m.items && <div className="mt-0.5 text-[12.5px] text-muted-foreground">{m.items.join(' · ')}</div>}
-              <div className="mt-1.5 flex flex-wrap gap-1.5">{m.where && <Chip>{m.where}</Chip>}{m.kcal != null && <Chip tone="move">{m.kcal} kcal</Chip>}{m.protein != null && <Chip tone="fuel">{m.protein} g P</Chip>}{!!m.cost && <Chip tone="gold">{money(m.cost)}</Chip>}</div>
-            </div>
-          </div>
-        ))}
-        {plan.note && <div className="px-4 py-3 text-[12.5px] text-muted-foreground">{plan.note}</div>}
-      </Card>
+      {/* Today's planned meals are hidden for now (static); they come back reworked later: components/planned-meals.tsx */}
 
       {ctxs.length === 0 && <div className="mt-4" data-partner-code={tv.code || ''}><TogetherStart /></div>}
       <InstallCard />

@@ -3,7 +3,7 @@
 // (same semi-private model as the couple circle). Each message is its own key `m:<time>-<rand>`, so two people
 // writing at once never overwrite each other. Media are encrypted chunks in `blobs` under the thread key.
 // Memories: `mem:<id>` in the pair's dm space, or in the family circle for family-wide memories.
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { canonCode } from './crypto'
 import { store } from './store'
 import { K, type Profile } from './model'
@@ -200,4 +200,63 @@ async function checkIncoming() {
 /** Poll faster while a chat or memories page is open. */
 export function useFastSync(on = true) {
   useEffect(() => { if (!on) return; const t = setInterval(() => { if (document.visibilityState === 'visible') void scan().then(checkIncoming) }, 4000); return () => clearInterval(t) }, [on])
+}
+
+// ---------------- presence: "typing…" and "has this chat open" (round 10) ----------------
+// One small doc per member in `threads/{id}/presence/{code}`. Typing is written at most every 3 s while
+// the composer changes and cleared after 4 s idle or on send. Viewing is a 20 s heartbeat while the chat is
+// open and visible; /api/notify skips a push to someone viewing the chat (server-stamped `at` < 50 s old).
+const TYPING_SHOW_MS = 6000
+type Pres = { viewing: boolean; typing: boolean }
+const presState = new Map<string, Pres & { last: number; idle?: ReturnType<typeof setTimeout> }>()
+// Presence writes for one chat go out one at a time and always carry the latest state, so a slow early write
+// (the first one may create the thread) can't land after a newer one and undo "typing".
+const presBusy = new Map<string, { again: boolean }>()
+async function writePresence(peer: string, patch: Partial<Pres>) {
+  const me = myCodeSync(); if (!me || !peer) return
+  const cur = presState.get(peer) ?? { viewing: false, typing: false, last: 0 }
+  Object.assign(cur, patch); presState.set(peer, cur)
+  const busy = presBusy.get(peer); if (busy) { busy.again = true; return }
+  const b = { again: true }; presBusy.set(peer, b)
+  try {
+    while (b.again) {
+      b.again = false
+      const s = presState.get(peer) ?? cur
+      try { await putSpace(await dmSpace(peer), `pr:${canonCode(me)}`, { code: me, viewing: s.viewing, typing: s.typing }) } catch { /* ephemeral: next beat retries */ }
+    }
+  } finally { presBusy.delete(peer) }
+}
+/** The composer changed: tell the other person I'm typing (throttled), and stop after a pause. */
+export function noteTyping(peer: string, text: string) {
+  if (!text.trim()) { stopTyping(peer); return }
+  const s = presState.get(peer) ?? { viewing: true, typing: false, last: 0 }; presState.set(peer, s)
+  const now = Date.now()
+  if (!s.typing || now - s.last > 3000) { s.last = now; void writePresence(peer, { typing: true }) }
+  clearTimeout(s.idle); s.idle = setTimeout(() => stopTyping(peer), 4000)
+}
+export function stopTyping(peer: string) {
+  const s = presState.get(peer); if (!s) return; clearTimeout(s.idle)
+  if (s.typing) void writePresence(peer, { typing: false })
+}
+/** Is `peer` typing to me right now? (heard within the last 6 s on this device's clock) */
+export function typingOf(peer: string) {
+  const e = dmSync(peer)?.entries[`pr:${canonCode(peer)}`]?.v as { typing?: boolean; rx?: number } | undefined
+  return !!e?.typing && Date.now() - (e.rx ?? 0) < TYPING_SHOW_MS
+}
+export function useTyping(peer: string | null | undefined) {
+  const on = useSyncExternalStore(subscribe, () => (peer ? typingOf(peer) : false))
+  const [, tick] = useState(0)
+  useEffect(() => { if (!on) return; const t = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(t) }, [on])
+  return peer ? typingOf(peer) : false
+}
+/** While a chat is open: mark me as viewing it (heartbeat), so neither push nor in-app banners interrupt. */
+export function useChatPresence(peer: string | null | undefined) {
+  useEffect(() => {
+    if (!peer) return
+    const vis = () => void writePresence(peer, { viewing: document.visibilityState === 'visible', ...(document.visibilityState === 'visible' ? {} : { typing: false }) })
+    vis()
+    const beat = setInterval(() => { if (document.visibilityState === 'visible') void writePresence(peer, { viewing: true }) }, 20_000)
+    document.addEventListener('visibilitychange', vis); window.addEventListener('pagehide', vis)
+    return () => { clearInterval(beat); document.removeEventListener('visibilitychange', vis); window.removeEventListener('pagehide', vis); const s = presState.get(peer); clearTimeout(s?.idle); void writePresence(peer, { viewing: false, typing: false }) }
+  }, [peer])
 }

@@ -14,9 +14,11 @@ export function PeerLive() {
   const [kiss, setKiss] = useState<string | null>(null)
   useEffect(() => onIncoming((m, p) => {
     const h = parseHash(); const onChat = h.path === 'dm' && h.q.get('c') === p.code; const first = p.name.split(' ')[0]
-    if (m.kind === 'kiss') { setKiss(first); feedback('kiss'); setTimeout(() => setKiss(null), 3400) }
-    else if (m.kind === 'nudge') { feedback('nudge'); if (!onChat) toast(`${first} nudged you 👋 Your move!`) }
-    else if (feedback('receive'), !onChat) toast(`${first}: ${m.text ?? (m.media ? (m.media.kind === 'voice' ? '🎤 Voice note' : m.media.kind === 'video' ? '🎬 Video' : '📷 Photo') : '')}`)
+    if (m.kind === 'kiss') { if (onChat) { feedback('kiss'); return } setKiss(first); feedback('kiss'); setTimeout(() => setKiss(null), 3400) }
+    // inside that chat already: no banner (the message is right there); tapping a banner opens the chat
+    const openChat = () => go(`dm?c=${encodeURIComponent(p.code)}`)
+    if (m.kind === 'nudge') { feedback('nudge'); if (!onChat) toast(`${first} nudged you 👋 Your move!`, { onClick: openChat }) }
+    else if (feedback('receive'), !onChat) toast(`${first}: ${m.text ?? (m.media ? (m.media.kind === 'voice' ? '🎤 Voice note' : m.media.kind === 'video' ? '🎬 Video' : '📷 Photo') : '')}`, { onClick: openChat })
   }), [])
   return (
     <AnimatePresence>{kiss && (

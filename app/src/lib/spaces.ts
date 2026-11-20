@@ -1,7 +1,7 @@
 // Shared spaces (card, inbox, couple, family, group, chat) on Firestore.
 // The screens still see a key/value `entries` map. Listeners keep it live, so a kiss or a
 // training ring shows up without waiting for a poll. Membership is enforced by security rules.
-import { arrayRemove, arrayUnion, collection, deleteDoc, doc, getDoc, onSnapshot, setDoc, updateDoc, type Unsubscribe } from 'firebase/firestore'
+import { arrayRemove, arrayUnion, collection, deleteDoc, doc, getDoc, onSnapshot, serverTimestamp, setDoc, updateDoc, type Unsubscribe } from 'firebase/firestore'
 import { auth, db, idToken } from './firebase'
 import { signedUrl, sniff, uploadMedia } from './media-store'
 import { canonCode } from './crypto'
@@ -91,7 +91,7 @@ export async function space(label: string, secret: string): Promise<Space> {
   let ready!: () => void
   const sp: Space = { id, label, secret, kind, docId, entries: {}, top: '', ready: new Promise<void>((r) => { ready = r }), reload: async () => { await sp.ready }, resub: () => {} }
   spaces.set(id, sp)
-  let pending = kind === 'thread' ? 6 : kind === 'family' || kind === 'group' ? 3 : kind === 'couple' ? 2 : 1
+  let pending = kind === 'thread' ? 7 : kind === 'family' || kind === 'group' ? 3 : kind === 'couple' ? 2 : 1
   const arm = () => { if (pending > 0 && --pending === 0) ready() }
   // A listener that the rules refuse (the thread doc doesn't exist yet, or we haven't joined the
   // family/group yet) dies for good in the Firestore SDK. Keep retrying with backoff, and restart
@@ -109,6 +109,7 @@ export async function space(label: string, secret: string): Promise<Space> {
     return once
   }
   sp.resub = () => restarts.forEach((f) => f())
+  let seenPresence = false
   const rebuild = (prefix: string, qs: { forEach: (fn: (d: { id: string; data: () => Record<string, unknown> }) => void) => void }, value: (d: Record<string, unknown>, id: string) => unknown, key: (d: Record<string, unknown>, id: string) => string) => {
     for (const k of Object.keys(sp.entries)) if (k.startsWith(prefix)) delete sp.entries[k]
     qs.forEach((d) => setEntry(sp, key(d.data(), d.id), value(d.data(), d.id), (d.data().at as string) || ''))
@@ -152,6 +153,18 @@ export async function space(label: string, secret: string): Promise<Space> {
     }, () => onErr()))
     live((onErr) => onSnapshot(subcol(sp, 'memories'), (qs) => rebuild('mem:', qs, (d) => strip(d), (_d, id) => `mem:${id}`), () => onErr()))
     live((onErr) => onSnapshot(subcol(sp, 'drive'), (qs) => rebuild('drive:', qs, (d) => strip(d), (_d, id) => `drive:${id}`), () => onErr()))
+    // presence: who has this chat open and who is typing. Only changed docs are touched, and `rx` is the local
+    // time we heard about it, so "typing…" expires on this device's clock (no cross-device clock skew). The first
+    // snapshot (old docs) gets rx 0: a stale "typing" left by a closed app never shows; live typing refreshes every ~3 s.
+    live((onErr) => onSnapshot(subcol(sp, 'presence'), (qs) => {
+      qs.docChanges().forEach((ch) => {
+        const k = `pr:${ch.doc.id}`; const d = ch.doc.data()
+        if (ch.type === 'removed') delete sp.entries[k]
+        else sp.entries[k] = { v: { code: d.code, viewing: !!d.viewing, typing: !!d.typing, at: (d.at as { toMillis?: () => number } | null)?.toMillis?.() ?? 0, rx: seenPresence ? Date.now() : 0 }, t: '' }
+      })
+      seenPresence = true
+      emit(); arm()
+    }, () => onErr()))
   }
   return sp
 }
@@ -189,6 +202,12 @@ export async function putSpace(sp: Space, k: string, v: unknown) {
     await writeMemberShare(sp, k.slice(6), v, uid)
   } else if (sp.kind === 'group' && k.startsWith('role:')) {
     await writeRole(sp, k.slice(5), v as Record<string, unknown> | null, uid)
+  } else if (sp.kind === 'thread' && k.startsWith('pr:')) {
+    // my presence in this chat (ephemeral): viewing / typing, stamped with the server clock
+    if (!sp.entries.cfg?.v) await ensureThread(sp)
+    const v2 = v as { viewing?: boolean; typing?: boolean; code: string }
+    await setDoc(doc(db, 'threads', sp.docId, 'presence', k.slice(3)), { uid, code: v2.code, viewing: !!v2.viewing, typing: !!v2.typing, at: serverTimestamp() })
+    return
   } else if (sp.kind === 'thread' && (k.startsWith('m:') || k.startsWith('mem:') || k.startsWith('read:') || k.startsWith('rx:') || k === 'cfg')) {
     await ensureThread(sp)
     if (k.startsWith('read:')) await setDoc(doc(db, 'threads', sp.docId, 'reads', k.slice(5)), { at: v, uid })
@@ -323,7 +342,8 @@ async function notify(sp: Space, v: unknown) {
         threadId: sp.docId,
         title: m.kind === 'kiss' ? `${m.name || 'Your partner'} sent you a kiss` : m.kind === 'nudge' ? `${m.name || 'Your partner'} nudged you` : (m.name || 'New message'),
         body: m.kind === 'kiss' ? 'Sent with love' : m.kind === 'nudge' ? 'Your move 💪 Get a win on the board today.' : (m.text || 'Sent a message'),
-        url: '#/today',
+        // tapping the push opens this chat (the recipient's chat with the sender)
+        url: m.from ? `#/dm?c=${encodeURIComponent(m.from)}` : '#/today',
       }),
     })
   } catch { /* the message is already in Firestore; push can wait */ }

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { useBoards } from '@/lib/boards'
 import { sharePoints } from '@/lib/points'
+import { PeriodMeta } from './points-system'
 import { Pts } from './currency'
 import { SpaceTools } from './space-tools'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -76,7 +77,7 @@ export function CoupleBoard({ me, partner, myAvatar }: { me: Share; partner: Sha
         {side(partner, false)}
       </div>
       <div className="relative mt-3 flex items-center justify-center gap-1.5 text-[12px] text-muted-foreground">
-        {leader ? <><Fx name="crown" size={18} /><b className="text-foreground">{leader === 'me' ? 'You lead' : `${first(partner.name)} leads`}</b> this week · <Pts value={wm} size={14} numClass="text-[12px]" /> vs <Pts value={wp} size={14} numClass="text-[12px]" /></> : wm != null && wp != null ? <>Neck and neck this week · <Pts value={wm} size={14} numClass="text-[12px]" /> each</> : <>Points show once you both open the app</>}
+        {leader ? <><Fx name="crown" size={18} /><b className="text-foreground">{leader === 'me' ? 'You lead' : `${first(partner.name)} leads`}</b>{board && <> · <PeriodMeta cfg={board.cfg} /></>} · <Pts value={wm} size={14} numClass="text-[12px]" /> vs <Pts value={wp} size={14} numClass="text-[12px]" /></> : wm != null && wp != null ? <>Neck and neck{board && <> · <PeriodMeta cfg={board.cfg} /></>} · <Pts value={wm} size={14} numClass="text-[12px]" /> each</> : <>Points show once you both open the app</>}
       </div>
     </Card>
   )
@@ -132,7 +133,8 @@ export function HeadToHead({ me, partner }: { me: Share; partner: Share }) {
         <Dominance label="Gym streak" unit="days" fx="workout" l={me.streaks?.gym.days} r={ps?.gym.days} lockR={lock} partner={partner.name} />
         <Dominance label="Daily snaps" unit="days" fx="photo" l={me.streaks?.snap.days} r={ps?.snap.days} lockR={lock} partner={partner.name} />
         <Dominance label="Food on target" unit="wk" fx="medal" l={me.streaks?.food.weeks} r={ps?.food.weeks} lockR={lock} partner={partner.name} />
-        <Dominance label="This week’s points" unit="pts" fx="crown" l={pm} r={pp} lockR={pp == null} partner={partner.name} />
+        <Dominance label="Points" unit="pts" fx="crown" l={pm} r={pp} lockR={pp == null} partner={partner.name} />
+        {board && <div className="pb-1 text-center text-[11.5px] text-muted-foreground"><PeriodMeta cfg={board.cfg} /></div>}
       </div>
       <div className="mt-2 grid grid-cols-2 gap-2">
         <WeekStrip s={me} who="You" color="var(--move)" />

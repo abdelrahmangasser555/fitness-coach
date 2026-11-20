@@ -3,7 +3,7 @@
 import { canonCode } from './crypto'
 import { store } from './store'
 import { today, K, type Profile } from './model'
-import { sharePoints, type Period, type PointsConfig } from './points'
+import { sharePoints, type PointsConfig } from './points'
 import { coupleSpaceSync, myPoints, spacePoints, spaceSync, useTogether, type Share } from './together'
 import { useGroups } from './groups'
 
@@ -17,12 +17,12 @@ export function rankRows(rows: BoardRow[]) {
 /** Place on a board; ties share a place. */
 export const placeIn = (rows: BoardRow[], code: string) => { const r = rows.find((x) => x.code === code); return r ? 1 + rows.filter((x) => (x.pts ?? -1) > (r.pts ?? -1)).length : 0 }
 
-export function useBoards(period: Period = 'week'): Board[] {
+export function useBoards(): Board[] {
   const tv = useTogether(); const groups = useGroups()
   const p = store.get<Profile>(K.profile); const t = today()
   const mine = (c?: string) => !!c && !!tv.code && canonCode(c) === canonCode(tv.code)
-  const myPts = (cfg: PointsConfig) => { const s = myPoints(p, cfg); return s ? (period === 'week' ? s.week : s.month) : 0 }
-  const row = (s: Share, cfg: PointsConfig): BoardRow => mine(s.code) ? { code: s.code, name: 'You', share: s, me: true, pts: myPts(cfg) } : { code: s.code, name: s.name, share: s, me: false, pts: sharePoints(s, period, t) }
+  const myPts = (cfg: PointsConfig) => myPoints(p, cfg)?.total ?? 0
+  const row = (s: Share, cfg: PointsConfig): BoardRow => mine(s.code) ? { code: s.code, name: 'You', share: s, me: true, pts: myPts(cfg) } : { code: s.code, name: s.name, share: s, me: false, pts: sharePoints(s, t, cfg) }
   const out: Board[] = []
   const c = tv.couple
   if (c && c.status === 'active' && c.partner) {

@@ -17,7 +17,9 @@ import { feedback } from '@/lib/feedback'
 import { sendKiss, sendNudge, usePeer, useThread, type Msg, useTyping } from '@/lib/peers'
 import { coupleSpaceSync, spaceBlobUrl, spaceSync, type Share, type SharedPic, type Space } from '@/lib/together'
 import { useBoards, placeIn, type BoardKind } from '@/lib/boards'
-import { itemOf, type PointEvent } from '@/lib/points'
+import { itemOf, periodWindow, type PointEvent, type PointsConfig } from '@/lib/points'
+import { PeriodMeta } from './points-system'
+import { today } from '@/lib/model'
 import { canonCode } from '@/lib/crypto'
 import { Pts, PointsIcon } from './currency'
 import type { ViewImage } from '@/lib/viewer'
@@ -77,7 +79,7 @@ export function PersonSheet({ code, ctx, onClose }: { code: string | null; ctx?:
         </div>}
 
         {board && <PointsLink board={board} className="mt-2" />}
-        {board && row && <PointsPanel s={s} name={first} pts={row.pts} place={placeIn(board.rows, row.code)} of={board.rows.length} title={board.kind === 'couple' ? 'you two' : board.title} sp={board.kind === 'couple' ? coupleSpaceSync() : board.kind === 'family' ? spaceSync('circle', board.code) : spaceSync('group', board.code)} />}
+        {board && row && <PointsPanel s={s} name={first} pts={row.pts} place={placeIn(board.rows, row.code)} of={board.rows.length} title={board.kind === 'couple' ? 'you two' : board.title} cfg={board.cfg} sp={board.kind === 'couple' ? coupleSpaceSync() : board.kind === 'family' ? spaceSync('circle', board.code) : spaceSync('group', board.code)} />}
         <Streaks s={s} />
         <MonthDots s={s} name={first} />
         <Recent msgs={th.msgs} me={th.me} name={first} onOpen={chat} />
@@ -187,19 +189,19 @@ function HiddenTile({ what }: { what: string }) {
   return <div data-log-hidden className="flex h-16 shrink-0 items-center gap-2 rounded-2xl bg-secondary/70 px-3 text-[11.5px] text-muted-foreground ring-1 ring-dashed ring-border"><EyeOff size={15} />{what} hidden</div>
 }
 /** Points in this space: totals, place, and a log by day of how they were earned. */
-function PointsPanel({ s, name, pts, place, of, title, sp }: { s?: Share; name: string; pts: number | null; place: number; of: number; title: string; sp?: Space }) {
+function PointsPanel({ s, name, pts, place, of, title, cfg, sp }: { s?: Share; name: string; pts: number | null; place: number; of: number; title: string; cfg: PointsConfig; sp?: Space }) {
   const log: PointEvent[] = s?.points?.log ?? []
   const days = [...new Set(log.map((e) => e.d))].sort((a, b) => b.localeCompare(a)).slice(0, 10)
   const food = Object.values(s?.foodPics ?? {}); const snaps = s?.snapPics ?? {}
   const showFood = !!s?.shares?.foodPhotos; const showSnaps = !!s?.shares?.snaps
+  const win = periodWindow(today(), cfg)
   return (
     <section className="mt-5" data-person-points>
       <div className="relative overflow-hidden rounded-[24px] p-4 text-black" style={{ background: 'linear-gradient(135deg,#fff1b0,#f5b81e 55%,#e08a00)' }}>
         <div className="absolute -right-5 -top-5 opacity-25"><PointsIcon size={110} /></div>
         <div className="text-[11.5px] font-bold uppercase tracking-wider opacity-70">Points with {title}</div>
         <div className="mt-1 flex items-end gap-4">
-          <div><div className="num text-[34px] font-black leading-none" data-person-week-points>{pts ?? '—'}</div><div className="text-[11.5px] font-semibold opacity-70">this week</div></div>
-          <div><div className="num text-[22px] font-extrabold leading-none">{s?.points?.month ?? '—'}</div><div className="text-[11.5px] font-semibold opacity-70">this month</div></div>
+          <div><div className="num text-[34px] font-black leading-none" data-person-week-points data-person-points-total>{pts ?? '—'}</div><div className="text-[11.5px] font-semibold opacity-70"><PeriodMeta cfg={cfg} /></div></div>
           {place > 0 && of > 1 && <div className="ml-auto rounded-full bg-black/80 px-3 py-1 text-[13px] font-extrabold text-[#ffd966]">#{place} of {of}</div>}
         </div>
       </div>
@@ -212,7 +214,7 @@ function PointsPanel({ s, name, pts, place, of, title, sp }: { s?: Share; name: 
             const ate = ev.some((e) => e.k === 'eatDay'); const snapped = ev.some((e) => e.k === 'snapDay')
             return (
               <div key={d} className="rounded-[20px] bg-secondary/55 p-3" data-log-day={d}>
-                <div className="flex items-center justify-between"><span className="text-[13px] font-bold">{dayLabel(d)}</span><Pts value={total} sign size={14} numClass="text-[13.5px]" /></div>
+                <div className="flex items-center justify-between"><span className="text-[13px] font-bold">{dayLabel(d)}{d < win.start && <span data-log-before className="ml-1.5 text-[10px] font-semibold uppercase text-muted-foreground">Before this period</span>}</span><Pts value={total} sign size={14} numClass="text-[13.5px]" /></div>
                 <div className="mt-1.5 space-y-1">{ev.map((e, i) => { const it = itemOf(e.k); return (
                   <div key={i} className="flex items-center gap-2 text-[12.5px]" data-log-event={e.k}>
                     <span className="grid h-7 w-7 place-items-center rounded-full" style={{ background: `color-mix(in oklab, ${it.color} 18%, transparent)` }}><Fx name={it.fx as FxName} size={18} /></span>

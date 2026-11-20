@@ -5,7 +5,7 @@ import { loadBag, putKey, val, type Bag } from './state.ts'
 import * as L from '../../src/lib/logic.ts'
 import * as T from '../../src/lib/training.ts'
 import * as P from '../../src/lib/pantry.ts'
-import { sharePoints } from '../../src/lib/points.ts'
+import { normalizePoints, sharePoints } from '../../src/lib/points.ts'
 
 type Flags = Record<string, string | boolean | undefined>
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date())
@@ -64,10 +64,11 @@ function unverifiedOf(S: Bag, days = 21) {
 
 const threadId = (a: string, b: string) => { const [x, y] = [canon(a), canon(b)].sort(); return `DM_${x}_${y}` }
 const coupleId = (a: string, b: string) => [canon(a), canon(b)].sort().join('_')
-const slim = (x: any) => x && !x.deleted && { name: x.name, sex: x.sex, coachName: x.coachName, at: x.at, date: x.date, shares: x.shares, streaks: x.streaks, gym: x.gym, food: x.food, weight: x.weight, location: x.location, points: x.points ? { week: x.points.week, month: x.points.month, ws: x.points.ws, ms: x.points.ms } : undefined, avatar: x.avatar ? 'image' : undefined, snaps: x.snaps ? { last: x.snaps.last, count: x.snaps.count, thumb: x.snaps.thumb ? 'image' : undefined } : undefined }
+const slim = (x: any) => x && !x.deleted && { name: x.name, sex: x.sex, coachName: x.coachName, at: x.at, date: x.date, shares: x.shares, streaks: x.streaks, gym: x.gym, food: x.food, weight: x.weight, location: x.location, points: x.points ? { week: x.points.week, month: x.points.month, ws: x.points.ws, ms: x.points.ms, total: x.points.total, ps: x.points.ps, pe: x.points.pe, period: x.points.period } : undefined, avatar: x.avatar ? 'image' : undefined, snaps: x.snaps ? { last: x.snaps.last, count: x.snaps.count, thumb: x.snaps.thumb ? 'image' : undefined } : undefined }
 
-/** This week's Points from a share (falls back to the pre-Points weekly score). */
-const pts = (s: any) => sharePoints(s, 'week', new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()))
+const cairoDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+/** Points for the space's current period (falls back to a pre-Points weekly score on a default week). */
+const pts = (s: any, cfg?: unknown) => sharePoints(s, cairoDay(), normalizePoints(cfg))
 async function sharesOf(col: string, id: string) {
   const qs = await db.collection(`${col}/${id}/shares`).get()
   return qs.docs.map((d) => d.data())
@@ -80,16 +81,16 @@ async function togetherOf(S: Bag) {
   let couple: any = null
   if (p.couple?.code) {
     const id = coupleId(code, p.couple.code)
-    const list = await sharesOf('couples', id).catch(() => [])
+    const [list, parent] = await Promise.all([sharesOf('couples', id).catch(() => []), db.doc(`couples/${id}`).get().then((d) => d.data()).catch(() => null)])
     const mine = list.find((s) => canon(s.code || '') === canon(code))
     const theirs = list.find((s) => canon(s.code || '') === canon(p.couple.code))
-    couple = { status: theirs?.deleted ? 'left' : p.couple.status === 'active' || (theirs && !theirs.deleted) ? 'active' : 'pending', name: theirs?.name ?? p.couple.name ?? null, sex: p.couple.sex ?? null, since: p.couple.since, iShare: !!(mine && !mine.deleted), partner: slim(theirs) ?? null }
+    couple = { status: theirs?.deleted ? 'left' : p.couple.status === 'active' || (theirs && !theirs.deleted) ? 'active' : 'pending', name: theirs?.name ?? p.couple.name ?? null, sex: p.couple.sex ?? null, since: p.couple.since, iShare: !!(mine && !mine.deleted), partner: slim(theirs) ?? null, points: parent?.points }
   }
   let family: any = null
   if (p.family?.code) {
     const fam = await db.doc(`families/${canon(p.family.code)}`).get()
     const list = await sharesOf('families', canon(p.family.code)).catch(() => [])
-    family = { name: fam.data()?.name ?? p.family.name ?? 'Family', owner: !!p.family.owner, iShare: list.some((s) => canon(s.code || '') === canon(code) && !s.deleted), members: list.filter((s) => canon(s.code || '') !== canon(code) && !s.deleted).map(slim) }
+    family = { name: fam.data()?.name ?? p.family.name ?? 'Family', owner: !!p.family.owner, points: fam.data()?.points, iShare: list.some((s) => canon(s.code || '') === canon(code) && !s.deleted), members: list.filter((s) => canon(s.code || '') !== canon(code) && !s.deleted).map(slim) }
   }
   const groups: any[] = []
   for (const g of p.groups || []) {
@@ -99,13 +100,13 @@ async function togetherOf(S: Bag) {
     const role = (c: string) => roles?.docs.find((d) => d.id === canon(c))?.data() || {}
     const list = await sharesOf('groups', id).catch(() => [])
     const members = list.filter((s) => !s.deleted && !role(s.code).kicked).map((s) => ({ me: canon(s.code) === canon(code), admin: canon(meta.by || '') === canon(s.code) || !!role(s.code).admin, competing: role(s.code).plays !== false, ...slim(s) }))
-    const ranked = members.filter((m) => m.competing).sort((a, b) => (pts(b) ?? -1) - (pts(a) ?? -1) || (b.streaks?.gym?.days ?? -1) - (a.streaks?.gym?.days ?? -1))
+    const ranked = members.filter((m) => m.competing).sort((a, b) => (pts(b, meta.points) ?? -1) - (pts(a, meta.points) ?? -1) || (b.streaks?.gym?.days ?? -1) - (a.streaks?.gym?.days ?? -1))
     const mine = role(code)
-    groups.push({ name: meta.name ?? g.name ?? 'Group', desc: meta.desc || null, tier: meta.tier || 'C', creator: canon(meta.by || '') === canon(code), admin: canon(meta.by || '') === canon(code) || !!mine.admin, competing: mine.plays !== false, removed: !!mine.kicked, myRank: ranked.findIndex((m) => m.me) + 1 || null, size: members.length, leaderboard: ranked.map((m, i) => ({ rank: i + 1, name: m.me ? 'You' : m.name, weekScore: pts(m), points: pts(m), gymDays: m.streaks?.gym?.days ?? null, trainingNow: !!m.gym?.active })), members: members.filter((m) => !m.me) })
+    groups.push({ name: meta.name ?? g.name ?? 'Group', desc: meta.desc || null, tier: meta.tier || 'C', creator: canon(meta.by || '') === canon(code), admin: canon(meta.by || '') === canon(code) || !!mine.admin, competing: mine.plays !== false, removed: !!mine.kicked, myRank: ranked.findIndex((m) => m.me) + 1 || null, size: members.length, leaderboard: ranked.map((m, i) => ({ rank: i + 1, name: m.me ? 'You' : m.name, weekScore: pts(m, meta.points), points: pts(m, meta.points), gymDays: m.streaks?.gym?.days ?? null, trainingNow: !!m.gym?.active })), members: members.filter((m) => !m.me) })
   }
   return { sex: p.sex ?? null, canLink: !!p.sex, requests, couple, family, groups }
 }
-const togetherBrief = (t: any) => ({ canLink: t.canLink, requests: t.requests.length, couple: t.couple && { status: t.couple.status, name: t.couple.name, gymDays: t.couple.partner?.streaks?.gym.days, trainingNow: t.couple.partner?.gym?.active, kcal: t.couple.partner?.food?.kcal, kcalTarget: t.couple.partner?.food?.target, location: t.couple.partner?.location?.now, updated: t.couple.partner?.at }, family: t.family && { name: t.family.name, members: t.family.members.map((m: any) => ({ name: m.name, gymDays: m.streaks?.gym.days, weekScore: pts(m), points: pts(m), kcal: m.food?.kcal, trainingNow: m.gym?.active })) }, groups: (t.groups || []).map((g: any) => ({ name: g.name, tier: g.tier, admin: g.admin, competing: g.competing, myRank: g.myRank, size: g.size, top: g.leaderboard.slice(0, 3) })) })
+const togetherBrief = (t: any) => ({ canLink: t.canLink, requests: t.requests.length, couple: t.couple && { status: t.couple.status, name: t.couple.name, gymDays: t.couple.partner?.streaks?.gym.days, trainingNow: t.couple.partner?.gym?.active, kcal: t.couple.partner?.food?.kcal, kcalTarget: t.couple.partner?.food?.target, location: t.couple.partner?.location?.now, updated: t.couple.partner?.at }, family: t.family && { name: t.family.name, members: t.family.members.map((m: any) => ({ name: m.name, gymDays: m.streaks?.gym.days, weekScore: pts(m, t.family.points), points: pts(m, t.family.points), kcal: m.food?.kcal, trainingNow: m.gym?.active })) }, groups: (t.groups || []).map((g: any) => ({ name: g.name, tier: g.tier, admin: g.admin, competing: g.competing, myRank: g.myRank, size: g.size, top: g.leaderboard.slice(0, 3) })) })
 
 async function chatMediaOf(S: Bag) {
   const p = (val(S, 'profile') as any) || {}

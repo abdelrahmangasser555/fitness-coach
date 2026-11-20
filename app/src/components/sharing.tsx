@@ -1,12 +1,10 @@
 // Per-space sharing ("what I share here") and the ranking drawer.
-import { useState } from 'react'
 import { motion } from 'framer-motion'
 import { RotateCcw, Settings2 } from 'lucide-react'
-import { Drawer } from './points-system'
+import { Drawer, PeriodMeta } from './points-system'
 import { Toggle, ShareAvatar } from './together'
 import { PeerAvatar } from './peer-avatar'
 import { PointsIcon, Pts } from './currency'
-import { Segmented } from './ui'
 import { Fx, type FxName } from './fx'
 import { cn } from '@/lib/utils'
 import { go, useProfile } from '@/lib/app'
@@ -14,7 +12,6 @@ import { PointsLink } from './points-link'
 import { privacyOf, setSpacePrivacy, spaceOverride, type Mode } from '@/lib/together'
 import { useBoards, type BoardKind, type BoardRow } from '@/lib/boards'
 import type { Privacy } from '@/lib/model'
-import type { Period } from '@/lib/points'
 
 export const ALL_PRIVACY_ROWS: [keyof Privacy, FxName, string, string][] = [
   ['streaks', 'flame', 'Streaks', 'Gym, snap and food streaks'],
@@ -60,17 +57,15 @@ const MEDAL = ['#f5c542', '#c9d1db', '#d58a4f']
 function Avatar({ r, size, myAvatar }: { r: BoardRow; size: number; myAvatar?: string }) {
   return r.me ? <ShareAvatar s={r.share} local={{ id: myAvatar, sex: r.share?.sex }} size={size} /> : r.share ? <PeerAvatar s={r.share} size={size} showTimer={false} /> : <ShareAvatar size={size} />
 }
-/** Everyone on one board as ranked bars with their pictures. Week or month. */
+/** Everyone on one board as ranked bars with their pictures, for this space's points period. */
 export function RankingDrawer({ open, onClose, boardId, onOpen }: { open: boolean; onClose: () => void; boardId: string | null; onOpen?: (r: BoardRow, kind: BoardKind, code: string) => void }) {
-  const [period, setPeriod] = useState<Period>('week')
-  const b = useBoards(period).find((x) => x.id === boardId)
+  const b = useBoards().find((x) => x.id === boardId)
   const p = useProfile()
   const max = Math.max(1, ...(b?.rows.map((r) => r.pts ?? 0) ?? [1]))
   return (
     <Drawer open={open && !!b} onClose={onClose} tall title={<span className="flex items-center gap-2"><Fx name="crown" size={24} />Rankings</span>}>
       {b && <div className="pb-4" data-ranking-drawer={b.kind}>
-        <div className="flex items-center gap-2 px-1"><div className="min-w-0 flex-1"><div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">{b.kind === 'couple' ? 'Partner' : b.kind}</div><div className="truncate text-[18px] font-extrabold">{b.title}</div></div><PointsIcon size={30} /></div>
-        <Segmented className="mt-3" value={period} onChange={setPeriod} options={[{ value: 'week', label: 'This week' }, { value: 'month', label: 'This month' }]} />
+        <div className="flex items-center gap-2 px-1"><div className="min-w-0 flex-1"><div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">{b.kind === 'couple' ? 'Partner' : b.kind}</div><div className="truncate text-[18px] font-extrabold">{b.title}</div><div className="text-[12px] font-semibold text-muted-foreground"><PeriodMeta cfg={b.cfg} /></div></div><PointsIcon size={30} /></div>
         <div className="mt-4 space-y-2.5" data-rank-bars>
           {b.rows.map((r, i) => {
             const place = 1 + b.rows.filter((x) => (x.pts ?? -1) > (r.pts ?? -1)).length
@@ -97,7 +92,7 @@ export function RankingDrawer({ open, onClose, boardId, onOpen }: { open: boolea
           {b.rows.length < 2 && <p className="py-6 text-center text-[13px] text-muted-foreground">Invite someone to start ranking.</p>}
         </div>
         <PointsLink board={b} className="mt-4" />
-        <p className="mt-4 text-center text-[11.5px] text-muted-foreground">{period === 'week' ? 'Saturday to today' : 'Since the 1st'} · points from verified food, training and snaps · tap someone to see how they earned them</p>
+        <p className="mt-4 text-center text-[11.5px] text-muted-foreground">Points from verified food, training and snaps · tap someone to see how they earned them</p>
       </div>}
     </Drawer>
   )

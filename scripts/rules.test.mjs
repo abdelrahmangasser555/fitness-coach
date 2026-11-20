@@ -206,6 +206,30 @@ await check('presence: each member writes only their own doc, stamped by the ser
   await assertFails(deleteDoc(doc(b, 'threads/DM_PA_PB/presence/FCPA')))
 })
 
+await check('points period and reset: only the editors, and only a real period', async () => {
+  const good = { v: 1, values: { eatDay: 3 }, streak3Outside: false, period: 'month', anchor: '2026-11-21' }
+  const badPeriod = { ...good, period: 'forever' }
+  const badAnchor = { ...good, anchor: 'today' }
+  // couple: either partner, not a stranger
+  await assertSucceeds(updateDoc(doc(bob().firestore(), 'couples/FCAAAAAAAAAA_FCBBBBBBBBBB'), { points: good }))
+  await assertFails(updateDoc(doc(testEnv.authenticatedContext('cara').firestore(), 'couples/FCAAAAAAAAAA_FCBBBBBBBBBB'), { points: { ...good, period: 'year' } }))
+  await assertFails(updateDoc(doc(alice().firestore(), 'couples/FCAAAAAAAAAA_FCBBBBBBBBBB'), { points: badPeriod }))
+  await assertFails(updateDoc(doc(alice().firestore(), 'couples/FCAAAAAAAAAA_FCBBBBBBBBBB'), { points: badAnchor }))
+  // family: any member can change the period or reset, and nothing else; a stranger cannot
+  await assertSucceeds(updateDoc(doc(bob().firestore(), 'families/FAMAAAAAAAAAAAA'), { points: { ...good, period: 'half', anchor: '2026-07-01' } }))
+  await assertFails(updateDoc(doc(bob().firestore(), 'families/FAMAAAAAAAAAAAA'), { points: good, name: 'Renamed' }))
+  await assertFails(updateDoc(doc(testEnv.authenticatedContext('cara').firestore(), 'families/FAMAAAAAAAAAAAA'), { points: { ...good, period: 'year' } }))
+  await assertFails(updateDoc(doc(alice().firestore(), 'families/FAMAAAAAAAAAAAA'), { points: badPeriod }))
+  // group: admins only. A member who can join still cannot change the period or reset.
+  const group = { name: 'Period', desc: '', tier: 'C', icon: 'squad', by: 'FC-AAAAA-AAAAA', createdAt: 't', ownerUid: 'alice', memberUids: ['alice', 'bob'], adminUids: ['alice'], kickedUids: [], size: 2, points: good }
+  await assertSucceeds(setDoc(doc(alice().firestore(), 'groups/GRPBBBBBBBBBBBB'), { ...group, memberUids: ['alice'], adminUids: ['alice'], size: 1 }))
+  await assertSucceeds(updateDoc(doc(bob().firestore(), 'groups/GRPBBBBBBBBBBBB'), { memberUids: ['alice', 'bob'], size: 2 }))
+  await assertSucceeds(updateDoc(doc(alice().firestore(), 'groups/GRPBBBBBBBBBBBB'), { points: { ...good, period: 'year', anchor: '2026-01-01' } }))
+  await assertFails(updateDoc(doc(bob().firestore(), 'groups/GRPBBBBBBBBBBBB'), { points: { ...good, period: 'week', anchor: '2026-11-21' } }))
+  await assertFails(updateDoc(doc(alice().firestore(), 'groups/GRPBBBBBBBBBBBB'), { points: badAnchor }))
+  await assertFails(setDoc(doc(alice().firestore(), 'groups/GRPCCCCCCCCCCCC'), { ...group, memberUids: ['alice'], adminUids: ['alice'], size: 1, points: badPeriod }))
+})
+
 await testEnv.cleanup()
 if (failed) { console.error(failed, 'failed'); process.exit(1) }
 console.log('rules ok')

@@ -9,7 +9,7 @@ import { K, today, sumMacros, PRIVACY_DEFAULT, type BodyDay, type DayLog, type D
 import { addDays, autoTargets, calString, coupleAllowed, currentLoc, mealV, weekScore } from './logic'
 import { streaksNow } from './live'
 import { loadImage } from './hooks'
-import { normalizePoints, pointsSummary, type PointsConfig, type PointsInput, type PointsSummary } from './points'
+import { normalizePoints, pointsSig, pointsSummary, type PointsConfig, type PointsInput, type PointsSummary } from './points'
 import { bindSpaceEmit, putSpace, putSpaceBytes, rescanSpace, scan, space, spaceBlobUrl, spaceSync as spaceSyncRaw, type Space } from './spaces'
 
 export { putSpace, putSpaceBytes, rescanSpace, scan, space, spaceBlobUrl, type Space }
@@ -117,7 +117,7 @@ const ptsCache = new Map<string, { v: number; s: PointsSummary }>()
 /** My points under a space's config (local, always fresh). */
 export function myPoints(p: Profile | undefined, cfg: PointsConfig | undefined): PointsSummary | null {
   if (!p) return null
-  const c = normalizePoints(cfg); const key = JSON.stringify(c.values) + c.streak3Outside + today()
+  const c = normalizePoints(cfg); const key = pointsSig(c) + today()
   const hit = ptsCache.get(key); if (hit && hit.v === store.getVersion()) return hit.s
   const s = pointsSummary(localPointsInput(p), c); ptsCache.set(key, { v: store.getVersion(), s }); return s
 }
@@ -135,7 +135,7 @@ export function shareCore(p: Profile, code: string, pr: Privacy, cfg?: PointsCon
   if (pr.streaks) {
     // `week.score` mirrors this space's Points so older readers (and the coach API) rank the same way
     const ws = weekScore({ today: t, start: t, day: (d) => store.get<DayLog>(K.day(d)), body: (d) => store.get<BodyDay>(K.body(d)), kcalTarget: kcalT })
-    out.streaks = { gym: { days: st.gym.days, alive: st.gym.alive, atRisk: st.gym.atRisk, best: st.gym.best, doneToday: st.gym.doneToday }, snap: { days: st.snap.days, best: st.snap.best, doneToday: st.snap.doneToday }, food: { weeks: st.food.weeks, best: st.food.best, atRisk: st.food.atRisk }, week: { ...ws, score: pts?.week ?? 0 } }
+    out.streaks = { gym: { days: st.gym.days, alive: st.gym.alive, atRisk: st.gym.atRisk, best: st.gym.best, doneToday: st.gym.doneToday }, snap: { days: st.snap.days, best: st.snap.best, doneToday: st.snap.doneToday }, food: { weeks: st.food.weeks, best: st.food.best, atRisk: st.food.atRisk }, week: { ...ws, score: pts?.total ?? pts?.week ?? 0 } }
   }
   if (pr.gym) { const cal = calString(st.gym.cal, t); const act = store.get<{ id: string; startedAt: string } | null>(K.active); const ses = act ? store.get<{ title?: string; place?: string }>(K.session(act.id)) : undefined
     out.gym = { cal, week: [...cal.slice(-7)].filter((c) => c === 'v').length, active: !!act || !!(day?.gym ?? []).find((g) => !g.endedAt && Date.now() - new Date(g.at).getTime() < 4 * 3600_000), ...(act ? { since: act.startedAt, title: ses?.title, place: ses?.place } : {}) } }

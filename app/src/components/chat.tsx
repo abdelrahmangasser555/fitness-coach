@@ -8,6 +8,7 @@ import { spaceBlobUrl, type Space } from '@/lib/together'
 import type { Media } from '@/lib/peers'
 import { cn } from '@/lib/utils'
 import { toast } from '@/lib/app'
+import { usePhotoZoom } from '@/components/viewer'
 import { VoiceRecorder } from '@/lib/media'
 
 /** Height/offset of the visible viewport, so the composer sits right above the on-screen keyboard (iOS + Android). */
@@ -123,7 +124,16 @@ function VoiceView({ m, url, load, loading }: { m: Media; url?: string; load: ()
 }
 
 export function Lightbox({ url, onClose }: { url: string | null; onClose: () => void }) {
-  return <AnimatePresence>{url && <motion.div data-lightbox className="fixed inset-0 z-[60] grid place-items-center bg-black/95" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}><img src={url} className="max-h-full max-w-full object-contain" alt="" /><button aria-label="Close" className="absolute right-4 top-[max(16px,env(safe-area-inset-top))] grid h-10 w-10 place-items-center rounded-full bg-white/15 text-white"><X /></button></motion.div>}</AnimatePresence>
+  const ref = useRef<HTMLDivElement>(null)
+  usePhotoZoom(ref, { active: !!url, zoom: true, canSwipe: false, onDismiss: onClose })
+  return <AnimatePresence>{url && (
+    <motion.div className="fixed inset-0 z-[60]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      <div ref={ref} data-lightbox className="absolute inset-0 text-white" style={{ background: '#000', touchAction: 'none' }}>
+        <div data-zoom-target className="flex h-full w-full items-center justify-center"><img src={url} className="max-h-full max-w-full object-contain" alt="" draggable={false} /></div>
+        <button aria-label="Close" onClick={(e) => { e.stopPropagation(); onClose() }} className="absolute right-4 top-[max(16px,env(safe-area-inset-top))] z-10 grid h-10 w-10 place-items-center rounded-full bg-white/15 text-white"><X /></button>
+      </div>
+    </motion.div>
+  )}</AnimatePresence>
 }
 
 /** Composer: + (photo / video / camera), auto-growing text, mic (tap to record, or hold and release to send) or send. */

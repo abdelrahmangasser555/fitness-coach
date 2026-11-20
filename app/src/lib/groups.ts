@@ -26,9 +26,9 @@ export interface GroupView { code: string; name: string; desc: string; tier: Tie
 const prof = () => store.get<Profile>(K.profile)
 export const groupInviteLink = (code: string) => `${location.origin}${location.pathname}#/g/${prettyGroupCode(code)}`
 const roleOf = (sp: Space | undefined, code: string) => val<Role>(sp, `role:${canonCode(code)}`)
-/** Leaderboard order: this week's Points, then gym streak, then name. */
-export function rank<T extends { share?: Share; name: string }>(list: T[], period: 'week' | 'month' = 'week'): T[] {
-  const t = today(); const pts = (x: T) => sharePoints(x.share, period, t) ?? -1
+/** Leaderboard order: this period's Points, then gym streak, then name. */
+export function rank<T extends { share?: Share; name: string }>(list: T[], cfg?: PointsConfig): T[] {
+  const t = today(); const pts = (x: T) => sharePoints(x.share, t, cfg) ?? -1
   return [...list].sort((a, b) => pts(b) - pts(a) || (b.share?.streaks?.gym.days ?? -1) - (a.share?.streaks?.gym.days ?? -1) || a.name.localeCompare(b.name))
 }
 
@@ -46,7 +46,8 @@ export function viewOf(code: string, sp: Space | undefined, me: string | null): 
   const mine = me ? members.find((m) => m.code === me) : undefined
   const myRole = me ? roleOf(sp, me) : undefined
   const isAdmin = !!me && !!meta && (canonCode(meta.by) === canonCode(me) || !!myRole?.admin)
-  return { code, name: meta?.name ?? ref?.name ?? 'Group', desc: meta?.desc ?? '', tier: meta?.tier ?? 'C', icon: meta?.icon ?? 'squad', image: val<string | null>(sp, 'image') ?? undefined, by: meta?.by ?? '', members, ranked: rank(members.filter((m) => m.plays)), me: mine, isAdmin, loaded: !!meta, size: meta?.size, points: normalizePoints(val(sp, 'points')), spaceId: canonCode(code) }
+  const points = normalizePoints(val(sp, 'points'))
+  return { code, name: meta?.name ?? ref?.name ?? 'Group', desc: meta?.desc ?? '', tier: meta?.tier ?? 'C', icon: meta?.icon ?? 'squad', image: val<string | null>(sp, 'image') ?? undefined, by: meta?.by ?? '', members, ranked: rank(members.filter((m) => m.plays), points), me: mine, isAdmin, loaded: !!meta, size: meta?.size, points, spaceId: canonCode(code) }
 }
 
 // ---------------- hook ----------------

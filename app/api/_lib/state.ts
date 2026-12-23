@@ -1,14 +1,25 @@
 // Load and save one account in the same key shape the app and the old coach CLI used.
-import { db } from './admin.ts'
+import { admin, db } from './admin.ts'
 
-const COLS: [string, string][] = [
+export const COLS: [string, string][] = [
   ['day:', 'days'], ['plan:', 'plans'], ['body:', 'snaps'], ['loc:', 'locations'],
   ['session:', 'sessions'], ['blob:', 'media'], ['exp:', 'expenses'], ['nlog:', 'nlogs'],
   ['cmsg:', 'messages'], ['creact:', 'reactions'], ['push:', 'devices'], ['nack:', 'nacks'],
 ]
+export const ALL_COLS: [string, string][] = [...COLS, ['', 'state']]
 
 export type Entry = { v: unknown; t: string; d?: string }
-export type Bag = { id: string; path: string; root: Record<string, any>; code: string; state: Record<string, Entry>; /** set when a write changed something a share is derived from */ dirty?: boolean }
+export type Bag = {
+  id: string
+  path: string
+  root: Record<string, any>
+  code: string
+  state: Record<string, Entry>
+  /** set when a write changed something a share is derived from */
+  dirty?: boolean
+  /** subcollections already fully loaded into state (used by partial/lazy loaders) */
+  loadedCols?: Set<string>
+}
 
 export function rootPath(id: string) {
   return id.startsWith('legacy:') ? `legacy/${id.slice(7)}` : `users/${id}`
@@ -29,22 +40,61 @@ const clean = (v: unknown): unknown => {
   return v
 }
 
-export async function loadBag(id: string): Promise<Bag> {
+/** Build an in-memory Bag from an already-fetched root user document (0 extra Firestore reads). */
+export function bagFromRoot(id: string, root: Record<string, any>): Bag {
   const path = rootPath(id)
-  const snap = await db.doc(path).get()
-  if (!snap.exists) throw new Error('no such account')
-  const root = snap.data() || {}
   const state: Record<string, Entry> = {}
   if (root.profile) state.profile = { v: root.profile, t: root.updatedAt || '', d: root.profileWriter || 'user' }
   if (root.coachLastRun) state['coach:lastRun'] = { v: root.coachLastRun, t: root.coachLastRun.at || '', d: 'coach' }
-  for (const [pre, col] of [...COLS, ['', 'state'] as [string, string]]) {
-    const qs = await db.collection(`${path}/${col}`).get()
+  return { id, path, root, code: root.code || '', state, loadedCols: new Set() }
+}
+
+/** Fetch specific keys into an existing Bag using a single batched db.getAll() call. */
+export async function loadKeysInto(bag: Bag, keys: string[]): Promise<void> {
+  const refs: { k: string; ref: FirebaseFirestore.DocumentReference }[] = []
+  const seen = new Set<string>()
+  for (const k of keys) {
+    if (seen.has(k) || k in bag.state) continue
+    seen.add(k)
+    const where = locate(k)
+    if (where === 'profile' || where === 'lastRun') continue
+    refs.push({ k, ref: db.doc(`${bag.path}/${where.col}/${where.id}`) })
+  }
+  if (!refs.length) return
+  const snaps = await db.getAll(...refs.map((r) => r.ref))
+  for (let i = 0; i < refs.length; i++) {
+    const s = snaps[i]
+    if (!s.exists) continue
+    const data = s.data() || {}
+    bag.state[refs[i].k] = { v: data.value, t: data.updatedAt || '', d: data.by || 'user' }
+  }
+}
+
+/** Lazily load only the requested subcollections into an existing Bag. */
+export async function loadColsInto(bag: Bag, cols: string[]): Promise<void> {
+  const loaded = bag.loadedCols ?? (bag.loadedCols = new Set())
+  const todo = ALL_COLS.filter(([, col]) => cols.includes(col) && !loaded.has(col))
+  await Promise.all(todo.map(async ([pre, col]) => {
+    const qs = await db.collection(`${bag.path}/${col}`).get()
     qs.forEach((d) => {
       const k = pre ? pre + d.id : d.id
-      state[k] = { v: d.data().value, t: d.data().updatedAt || '', d: d.data().by || 'user' }
+      bag.state[k] = { v: d.data().value, t: d.data().updatedAt || '', d: d.data().by || 'user' }
     })
+    loaded.add(col)
+  }))
+}
+
+export async function loadBag(id: string, opts?: { cols?: string[]; root?: Record<string, any> }): Promise<Bag> {
+  let root = opts?.root
+  if (!root) {
+    const snap = await db.doc(rootPath(id)).get()
+    if (!snap.exists) throw new Error('no such account')
+    root = snap.data() || {}
   }
-  return { id, path, root, code: root.code || '', state }
+  const bag = bagFromRoot(id, root)
+  const wanted = opts?.cols ?? ALL_COLS.map(([, c]) => c)
+  await loadColsInto(bag, wanted)
+  return bag
 }
 
 export async function putKey(bag: Bag, k: string, v: unknown, by = 'coach') {
@@ -81,10 +131,14 @@ export async function resolveId(opts: { user?: string; sid?: string }): Promise<
     throw new Error('no account for that Sync ID')
   }
   if (opts.user) {
-    const all = await db.collection('users').get()
-    const hit = all.docs.find((d) => d.id.startsWith(opts.user!))
-    if (!hit) throw new Error(`no known user ${opts.user}`)
-    return hit.id
+    if (opts.user.length >= 20) {
+      const exact = await db.doc(`users/${opts.user}`).get()
+      if (exact.exists) return exact.id
+    }
+    const fp = admin.firestore.FieldPath.documentId()
+    const q = await db.collection('users').orderBy(fp).startAt(opts.user).endAt(opts.user + '\uf8ff').limit(1).get()
+    if (!q.empty) return q.docs[0].id
+    throw new Error(`no known user ${opts.user}`)
   }
   throw new Error('pass --user or --sid')
 }

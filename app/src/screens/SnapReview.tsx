@@ -19,6 +19,7 @@ export default function SnapReview() {
     const front = metas.find((m) => (m.pose ?? 'front') === 'front') ?? metas[0]
     return { date: b.date, id: front?.id ?? b.photos[0], weight: b.weightKg, state: reviewV(b) }
   }), [v])
+  useEffect(() => { void store.loadAllSnaps() }, [])
   const [i, setI] = useState(0); const [playing, setPlaying] = useState(false); const [fps, setFps] = useState('4')
   const [urls, setUrls] = useState<Record<string, string>>({}); const [loaded, setLoaded] = useState(0)
   const timer = useRef<number | undefined>(undefined)

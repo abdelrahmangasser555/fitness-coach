@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Moon, Sun, RefreshCw, CloudOff } from 'lucide-react'
+import { Moon, Sun, RefreshCw, CloudOff, AlertCircle } from 'lucide-react'
 import { onAuthStateChanged, type User } from 'firebase/auth'
 import { auth } from '@/lib/firebase'
 import { store } from '@/lib/store'
@@ -148,7 +148,7 @@ export default function App() {
 
   if (user === undefined || !ready) return <Splash />
   if (!user) return (<><AuthScreen onClaim={() => { localStorage.setItem('fc.wantClaim', '1'); setClaimTick((n) => n + 1) }} /><Toast msg={toastMsg} /><ViewerHost /><Celebrate /></>)
-  if (user && store.status.lastSync === null) return <Splash />
+  if (user && !store.status.hydrated && store.status.lastSync === null) return <Splash />
   const claimSkip = localStorage.getItem(`fc.claimSkip.${user.uid}`)
   const wantClaim = !!localStorage.getItem('fc.wantClaim') || !!localStorage.getItem('fc.pendingClaim')
   void claimTick
@@ -184,6 +184,7 @@ export default function App() {
       </aside>
 
       <main className="relative min-w-0 flex-1">
+        {(!st.online || st.failedCount > 0 || store.outbox.length > 0) && (<div className="mx-auto flex max-w-xl justify-end px-4 pt-[max(10px,env(safe-area-inset-top))] md:hidden"><div className="glass rounded-full px-1.5 py-0.5 ring-1 ring-border"><SyncDot /></div></div>)}
         {st.error && st.error !== 'Offline, will retry' && <div className="pointer-events-none fixed inset-x-0 top-[max(8px,env(safe-area-inset-top))] z-30 flex justify-center md:hidden"><span className="rounded-full bg-[var(--gold)]/20 px-3 py-1 text-[11.5px] text-[var(--gold)] backdrop-blur">{st.error}</span></div>}
         <AnimatePresence mode="wait">
           <motion.div key={route.path} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }} className="mx-auto max-w-3xl px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] pt-[max(14px,env(safe-area-inset-top))] md:px-8 md:pb-12 md:pt-6">
@@ -247,12 +248,36 @@ function SyncDot({ compact }: { compact?: boolean }) {
   useStoreVersion()
   const s = store.status
   const pending = store.outbox.length
-  const label = s.syncing ? 'Syncing…' : !s.online ? 'Offline' : pending ? `${pending} to sync` : s.lastSync ? 'Synced' : 'Connecting…'
+  const failed = s.failedCount
+  const label = failed > 0
+    ? `${failed} failed`
+    : !s.online
+      ? (pending ? `Offline · ${pending}` : 'Offline')
+      : s.syncing
+        ? 'Syncing…'
+        : pending
+          ? `${pending} to sync`
+          : s.lastSync
+            ? 'Synced'
+            : 'Connecting…'
+  const onTap = () => {
+    if (failed > 0) {
+      toast(`Retrying ${failed} failed save${failed === 1 ? '' : 's'}…`)
+      void store.retryFailed()
+      return
+    }
+    if (!s.online) {
+      toast(pending ? `Offline — ${pending} change${pending === 1 ? '' : 's'} saved on this device and queued to sync` : 'Offline — showing saved data')
+      return
+    }
+    void store.sync()
+  }
   return (
-    <button onClick={() => store.sync()} className="flex items-center gap-1.5 rounded-full px-2 py-1 text-[12px] text-muted-foreground hover:bg-secondary">
-      {!s.online ? <CloudOff size={14} /> : <RefreshCw size={13} className={cn(s.syncing && 'animate-spin')} />}
+    <button onClick={onTap} data-sync-status={failed > 0 ? 'failed' : !s.online ? 'offline' : s.syncing ? 'syncing' : pending ? 'pending' : 'synced'}
+      className={cn('flex items-center gap-1.5 rounded-full px-2 py-1 text-[12px] hover:bg-secondary', failed > 0 ? 'text-[var(--move)]' : 'text-muted-foreground')}>
+      {failed > 0 ? <AlertCircle size={14} /> : !s.online ? <CloudOff size={14} /> : <RefreshCw size={13} className={cn(s.syncing && 'animate-spin')} />}
       {!compact && label}
-      {compact && pending > 0 && <span className="num text-[11px]">{pending}</span>}
+      {compact && (failed > 0 || pending > 0) && <span className="num text-[11px]">{failed > 0 ? failed : pending}</span>}
     </button>
   )
 }

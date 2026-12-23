@@ -26,6 +26,7 @@ const MOOD_LABEL: Record<string, string> = { happy: 'Happy', proud: 'Proud', thi
 export default function Talk() {
   const p = useProfile(); const { msgs, unread } = useCoachChat(); const eta = useCoachEta()
   const name = coachLabel(p?.coachName); const [busy, setBusy] = useState<string | null>(null); const [media, setMedia] = useState(false); const [notesOpen, setNotesOpen] = useState(false)
+  useEffect(() => { store.attachTalkListeners(); return () => store.detachTalkListeners() }, [])
   useEffect(() => { if (unread) void markCoachRead() }, [unread])
   const last = msgs[msgs.length - 1]; const waiting = last?.from === 'me'
   const run = async (l: string, f: () => Promise<unknown>) => { setBusy(l); try { await f(); feedback('send') } catch (e) { feedback('error'); toast((e as Error).message) } finally { setBusy(null) } }

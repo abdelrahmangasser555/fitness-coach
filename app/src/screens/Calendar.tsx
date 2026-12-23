@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 // Detailed calendar (More → Detailed calendar, #/calendar?d=YYYY-MM-DD): month grid with per-day markers,
 // and a full timeline for the chosen day (where you were, snaps, food, training, weight, coach notes).
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react'
@@ -36,6 +36,13 @@ export default function Calendar() {
   const t = useToday(); const r = useRoute()
   const sel = r.q.get('d') || t
   const [month, setMonth] = useState(sel.slice(0, 7))
+  useEffect(() => { void store.loadDate(sel) }, [sel])
+  useEffect(() => {
+    const firstOfMonth = `${month}-01`
+    if (firstOfMonth < store.historyWindowStart) {
+      void store.loadOlderHistory(store.historyWindowStart, 35)
+    }
+  }, [month])
   const pick = (d: string) => { history.replaceState(null, '', `#/calendar?d=${d}`); window.dispatchEvent(new HashChangeEvent('hashchange')) }
   const first = `${month}-01`; const lead = (dow(first) + 1) % 7
   const nDays = new Date(+month.slice(0, 4), +month.slice(5, 7), 0).getDate()

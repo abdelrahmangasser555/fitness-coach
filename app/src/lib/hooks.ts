@@ -39,7 +39,7 @@ export async function loadImage(id: string, variant: 'thumb' | 'full'): Promise<
   if (mem.has(ck)) return mem.get(ck)
   let bytes = await idbGet<Uint8Array>(`img:${ck}`)
   if (!bytes) {
-    const meta = store.get<BlobMeta>(K.blob(id))
+    const meta = store.get<BlobMeta>(K.blob(id)) ?? await store.loadKey<BlobMeta>(K.blob(id))
     if (!meta) return undefined
     const ids = variant === 'thumb' && meta.thumb?.length ? meta.thumb : meta.chunks
     bytes = await store.getBytes(ids)

@@ -153,3 +153,8 @@ Scheduled meal, snap and workout reminders run on the cron, not on `tick`.
 - Rest per exercise is the key `train:rest` (`users/{uid}/state/train:rest`, value `{ [exerciseId]: seconds }`, floor 15 s). −15s/+15s change the saved value for the exercise whose set was just ticked; Reset deletes that entry so the library default applies again.
 - Level-up and achievement celebrations are device-side only. The baseline is `localStorage["fc.game.<uid>"]`, written quietly after the first sync, so a new phone or a fresh sign-in never "levels up" from 1. Ranks used for the `group-win` achievement come from the device's view of partner, family and group scores; `/api/progress` has no ranks, so that one badge can differ server-side.
 - Group join: the joining user is added to `groups/{code}.memberUids` before their role is read or written (roles are members-only in the rules).
+
+
+## Sync & Storage Architecture
+
+See `docs/SYNC_ARCHITECTURE.md` for the local-first IndexedDB replica, durable batched outbox, 3-way field/item-level conflict merge (client + server `putKey` transactions), 60-second clock-skew-safe delta sync, bounded history windows, chat paging, and visibility-aware listeners.

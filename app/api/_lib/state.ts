@@ -1,5 +1,6 @@
 // Load and save one account in the same key shape the app and the old coach CLI used.
 import { admin, db } from './admin.ts'
+import { isConflictProneKey, mergeValue } from '../../src/lib/sync-merge.ts'
 
 export const COLS: [string, string][] = [
   ['day:', 'days'], ['plan:', 'plans'], ['body:', 'snaps'], ['loc:', 'locations'],
@@ -66,6 +67,7 @@ export async function loadKeysInto(bag: Bag, keys: string[]): Promise<void> {
     const s = snaps[i]
     if (!s.exists) continue
     const data = s.data() || {}
+    if (data.deleted === true || data.value === null) continue
     bag.state[refs[i].k] = { v: data.value, t: data.updatedAt || '', d: data.by || 'user' }
   }
 }
@@ -77,8 +79,10 @@ export async function loadColsInto(bag: Bag, cols: string[]): Promise<void> {
   await Promise.all(todo.map(async ([pre, col]) => {
     const qs = await db.collection(`${bag.path}/${col}`).get()
     qs.forEach((d) => {
+      const data = d.data() || {}
+      if (data.deleted === true || data.value === null) return
       const k = pre ? pre + d.id : d.id
-      bag.state[k] = { v: d.data().value, t: d.data().updatedAt || '', d: d.data().by || 'user' }
+      bag.state[k] = { v: data.value, t: data.updatedAt || '', d: data.by || 'user' }
     })
     loaded.add(col)
   }))
@@ -97,26 +101,62 @@ export async function loadBag(id: string, opts?: { cols?: string[]; root?: Recor
   return bag
 }
 
+const AUDIT_HISTORY_KEY = /^(day|body|plan|session|cmsg):|^coach:notes$/
+
 export async function putKey(bag: Bag, k: string, v: unknown, by = 'coach') {
   const now = new Date().toISOString()
   if (/^(day|body|plan|session):/.test(k) || k === 'profile') bag.dirty = true
-  if (v == null) delete bag.state[k]
-  else bag.state[k] = { v, t: now, d: by }
   const where = locate(k)
+
   if (where === 'profile') {
-    await db.doc(bag.path).set({ profile: clean(v), updatedAt: now, profileWriter: by }, { merge: true })
-    bag.root.profile = v
+    const ref = db.doc(bag.path)
+    const cleaned = clean(v)
+    const merged = v == null ? null : await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref)
+      const current = snap.exists ? snap.data()?.profile : undefined
+      const next = current ? clean(mergeValue('profile', undefined, current, cleaned)) : cleaned
+      tx.set(ref, { profile: next, updatedAt: now, profileWriter: by }, { merge: true })
+      return next
+    })
+    if (merged == null) delete bag.state[k]
+    else bag.state[k] = { v: merged, t: now, d: by }
+    bag.root.profile = merged
     bag.root.profileWriter = by
     return now
   }
+
   if (where === 'lastRun') {
+    if (v == null) delete bag.state[k]
+    else bag.state[k] = { v, t: now, d: by }
     await db.doc(bag.path).set({ coachLastRun: clean(v) }, { merge: true })
     return now
   }
+
   const ref = db.doc(`${bag.path}/${where.col}/${where.id}`)
-  if (v == null) await ref.delete()
-  else await ref.set({ value: clean(v), updatedAt: now, by })
-  await db.collection(`${bag.path}/history`).add({ key: k, at: now, by, v: clean(v) })
+  let finalVal: unknown = v == null ? null : clean(v)
+
+  if (v == null) {
+    delete bag.state[k]
+    // Tombstone write so client delta sync (updatedAt >= safeCursor) propagates deletions across devices
+    await ref.set({ value: null, deleted: true, updatedAt: now, by })
+  } else if (isConflictProneKey(k)) {
+    finalVal = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref)
+      const data = snap.exists ? snap.data() : undefined
+      const current = data && !data.deleted ? data.value : undefined
+      const next = current ? clean(mergeValue(k, undefined, current, finalVal)) : finalVal
+      tx.set(ref, { value: next, updatedAt: now, by })
+      return next
+    })
+    bag.state[k] = { v: finalVal, t: now, d: by }
+  } else {
+    bag.state[k] = { v: finalVal, t: now, d: by }
+    await ref.set({ value: finalVal, updatedAt: now, by })
+  }
+
+  if (AUDIT_HISTORY_KEY.test(k)) {
+    await db.collection(`${bag.path}/history`).add({ key: k, at: now, by, v: finalVal })
+  }
   return now
 }
 

@@ -200,12 +200,32 @@ const sig = (s: unknown) => JSON.stringify(s, (k, v) => (k === 'at' ? undefined 
 
 // ---------------- sync loop ----------------
 const lastPub: Record<string, { sig: string; at: number }> = {}
+function pubCacheKey() { return store.syncId ? `fc.lastpub.${store.syncId}` : null }
+function readPubCache(key: string): { sig: string; at: number } | undefined {
+  if (lastPub[key]) return lastPub[key]
+  const ck = pubCacheKey(); if (!ck) return undefined
+  try {
+    const all = JSON.parse(localStorage.getItem(ck) || '{}') as Record<string, { sig: string; at: number }>
+    if (all[key]) lastPub[key] = all[key]
+    return all[key]
+  } catch { return undefined }
+}
+function writePubCache(key: string, entry: { sig: string; at: number }) {
+  lastPub[key] = entry
+  const ck = pubCacheKey(); if (!ck) return
+  try {
+    const all = JSON.parse(localStorage.getItem(ck) || '{}') as Record<string, { sig: string; at: number }>
+    all[key] = entry
+    localStorage.setItem(ck, JSON.stringify(all))
+  } catch { /* ignore */ }
+}
 export async function publish(sp: Space, k: string, v: unknown, minGapMs = 120_000, force = false) {
-  const s = sig(v); const l = lastPub[sp.id + k]
+  const key = sp.id + k
+  const s = sig(v); const l = readPubCache(key)
   const remote = val<unknown>(sp, k)
-  if (!force && remote && sig(remote) === s) { lastPub[sp.id + k] = { sig: s, at: Date.now() }; return }
+  if (!force && remote && sig(remote) === s) { writePubCache(key, { sig: s, at: Date.now() }); return }
   if (!force && l && (l.sig === s || Date.now() - l.at < minGapMs)) return
-  await putSpace(sp, k, v); lastPub[sp.id + k] = { sig: s, at: Date.now() }
+  await putSpace(sp, k, v); writePubCache(key, { sig: s, at: Date.now() })
 }
 export async function tick(force = false) {
   const p = prof(); const code = await getMyCode(); if (!p?.onboarded || !code) return
@@ -233,12 +253,36 @@ export async function tick(force = false) {
 /** Extension points used by peers.ts (open DM spaces before a scan, check for new kisses/messages after). */
 export const hooks: { pre: (() => Promise<void>)[]; post: ((force?: boolean) => Promise<void>)[] } = { pre: [], post: [] }
 let timer: number | undefined
+let dirtyTimer: number | undefined
+let storeUnsub: (() => void) | null = null
+let togDirty = true
 export function startTogether() {
   ;(globalThis as unknown as { __fcTick: unknown }).__fcTick = tick
   if (timer) return
-  const run = () => { if (document.visibilityState === 'visible') void tick().catch(() => {}) }
-  setTimeout(run, 2500); timer = window.setInterval(run, 30_000)
-  document.addEventListener('visibilitychange', run)
+  const run = () => {
+    if (document.visibilityState !== 'visible' || !store.syncId) return
+    if (!togDirty) return
+    togDirty = false
+    void tick().catch(() => { togDirty = true })
+  }
+  const markDirty = () => {
+    togDirty = true
+    clearTimeout(dirtyTimer)
+    dirtyTimer = window.setTimeout(run, 3000)
+  }
+  storeUnsub = store.subscribe(markDirty)
+  setTimeout(run, 2500)
+  timer = window.setInterval(run, 5 * 60_000)
+  const onVis = () => { if (document.visibilityState === 'visible' && togDirty) run() }
+  document.addEventListener('visibilitychange', onVis)
+  store.onClose(() => {
+    clearInterval(timer); timer = undefined
+    clearTimeout(dirtyTimer); dirtyTimer = undefined
+    storeUnsub?.(); storeUnsub = null
+    document.removeEventListener('visibilitychange', onVis)
+    for (const k of Object.keys(lastPub)) delete lastPub[k]
+    togDirty = true
+  })
 }
 
 // ---------------- actions ----------------

@@ -6,7 +6,7 @@ import { Sheet, Button, Input, Label } from '@/components/ui'
 import { usePhotoInputs } from '@/components/photo-pick'
 import { cn } from '@/lib/utils'
 import { openViewer } from '@/lib/viewer'
-import { spaceBlobUrl } from '@/lib/spaces'
+import { attachSpaceMemories, detachSpaceMemories, spaceBlobUrl } from '@/lib/spaces'
 import { PeerAvatar } from '@/components/peer-avatar'
 import { Fx } from '@/components/fx'
 import { useRoute, go, toast } from '@/lib/app'
@@ -18,7 +18,18 @@ import { addMemory, deleteMemory, memSpace, uploadMedia, useFastSync, useMemorie
 export default function Memories() {
   const route = useRoute(); const scope = route.q.get('s') || 'fam'; const peer = usePeer(scope.startsWith('dm:') ? scope.slice(3) : null); const tv = useTogether()
   const mems = useMemories(scope); const [sp, setSp] = useState<Space>(); const [add, setAdd] = useState(false)
-  useEffect(() => { void memSpace(scope).then((s) => { setSp(s); return scan() }).catch((e) => toast((e as Error).message)) }, [scope])
+  useEffect(() => {
+    let activeSp: Space | null = null
+    let alive = true
+    void memSpace(scope).then((s) => {
+      if (!alive) return
+      activeSp = s
+      attachSpaceMemories(s)
+      setSp(s)
+      return scan()
+    }).catch((e) => toast((e as Error).message))
+    return () => { alive = false; if (activeSp) detachSpaceMemories(activeSp) }
+  }, [scope])
   useFastSync()
   const title = scope === 'fam' ? `${tv.family?.name ?? 'Family'} memories` : `You & ${(peer?.name ?? '').split(' ')[0] || 'them'}`
   const md = today().slice(5)

@@ -8,7 +8,7 @@ import { canonCode } from './crypto'
 import { store } from './store'
 import { K, type Profile } from './model'
 import { getMyCode, hooks, myCodeSync, putSpace, putSpaceBytes, scan, space, spaceSync, subscribe, useTogether, type Share, type Space } from './together'
-import { classify } from './spaces'
+import { classify , attachSpacePresence, detachSpacePresence, loadOlderSpaceMessages, loadSpaceDrive } from './spaces'
 import { idToken } from './firebase'
 
 export interface Media { kind: 'image' | 'video' | 'voice'; chunks: string[]; mime: string; bytes: number; w?: number; h?: number; dur?: number; thumb?: string }
@@ -198,15 +198,28 @@ async function checkIncoming() {
   }
 }
 /** Poll faster while a chat or memories page is open. */
+/** Check incoming messages reactively when space listeners emit (no 4s polling timer). */
 export function useFastSync(on = true) {
-  useEffect(() => { if (!on) return; const t = setInterval(() => { if (document.visibilityState === 'visible') void scan().then(checkIncoming) }, 4000); return () => clearInterval(t) }, [on])
+  useEffect(() => {
+    if (!on) return
+    void scan().then(checkIncoming)
+    return subscribe(() => { if (document.visibilityState === 'visible') void checkIncoming() })
+  }, [on])
+}
+export async function loadOlderDm(peer: string, count = 50) {
+  const sp = await dmSpace(peer)
+  return loadOlderSpaceMessages(sp, count)
+}
+export function hasMoreDm(peer: string) {
+  return dmSync(peer)?.hasMoreMessages ?? false
 }
 
 // ---------------- presence: "typing…" and "has this chat open" (round 10) ----------------
 // One small doc per member in `threads/{id}/presence/{code}`. Typing is written at most every 3 s while
 // the composer changes and cleared after 4 s idle or on send. Viewing is a 20 s heartbeat while the chat is
 // open and visible; /api/notify skips a push to someone viewing the chat (server-stamped `at` < 50 s old).
-const TYPING_SHOW_MS = 6000
+const TYPING_SHOW_MS = 8000
+const TYPING_THROTTLE_MS = 5000
 type Pres = { viewing: boolean; typing: boolean }
 const presState = new Map<string, Pres & { last: number; idle?: ReturnType<typeof setTimeout> }>()
 // Presence writes for one chat go out one at a time and always carry the latest state, so a slow early write
@@ -253,10 +266,24 @@ export function useTyping(peer: string | null | undefined) {
 export function useChatPresence(peer: string | null | undefined) {
   useEffect(() => {
     if (!peer) return
+    let mountedSp: Awaited<ReturnType<typeof dmSpace>> | null = null
+    let alive = true
+    void dmSpace(peer).then((sp) => {
+      if (!alive) return
+      mountedSp = sp
+      attachSpacePresence(sp)
+      void loadSpaceDrive(sp)
+    })
     const vis = () => void writePresence(peer, { viewing: document.visibilityState === 'visible', ...(document.visibilityState === 'visible' ? {} : { typing: false }) })
     vis()
-    const beat = setInterval(() => { if (document.visibilityState === 'visible') void writePresence(peer, { viewing: true }) }, 20_000)
+    const beat = setInterval(() => { if (document.visibilityState === 'visible') void writePresence(peer, { viewing: true }) }, 35_000)
     document.addEventListener('visibilitychange', vis); window.addEventListener('pagehide', vis)
-    return () => { clearInterval(beat); document.removeEventListener('visibilitychange', vis); window.removeEventListener('pagehide', vis); const s = presState.get(peer); clearTimeout(s?.idle); void writePresence(peer, { viewing: false, typing: false }) }
+    return () => {
+      alive = false
+      if (mountedSp) detachSpacePresence(mountedSp)
+      clearInterval(beat); document.removeEventListener('visibilitychange', vis); window.removeEventListener('pagehide', vis)
+      const s = presState.get(peer); clearTimeout(s?.idle)
+      void writePresence(peer, { viewing: false, typing: false })
+    }
   }, [peer])
 }

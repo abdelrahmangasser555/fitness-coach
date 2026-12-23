@@ -20,7 +20,7 @@ import { prepImage, prepVideo } from '@/lib/media'
 import { scan, type Space } from '@/lib/together'
 import { canonCode } from '@/lib/crypto'
 import { cn } from '@/lib/utils'
-import { DISAPPEAR, deleteMsg, disappearLabel, dmSpace, isMuted, markRead, react, sendKiss, sendMedia, sendMsg, sendNudge, setDisappear, setMuted, sweepExpired, useFastSync, usePeer, useThread, useTyping, useChatPresence, noteTyping, stopTyping, type Msg, type Reaction } from '@/lib/peers'
+import { DISAPPEAR, deleteMsg, disappearLabel, dmSpace, isMuted, markRead, react, sendKiss, sendMedia, sendMsg, sendNudge, setDisappear, setMuted, sweepExpired, useFastSync, usePeer, useThread, useTyping, useChatPresence, loadOlderDm, hasMoreDm, noteTyping, stopTyping, type Msg, type Reaction } from '@/lib/peers'
 
 /** Quick reactions offered on long-press (WhatsApp-style). */
 const QUICK_EMOJI = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '💪']

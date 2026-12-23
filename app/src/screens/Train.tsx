@@ -15,13 +15,13 @@ import { store } from '@/lib/store'
 import { useStoreVersion } from '@/lib/hooks'
 import { go, getDay, useRoute, useToday } from '@/lib/app'
 import { openSheet } from '@/lib/sheets'
-import { K, addDays, fmtDate, mealV, weekStart, type WorkoutLog, type GymCheckin } from '@/lib/model'
+import {K, addDays, fmtDate, mealV, weekStart, type WorkoutLog, type GymCheckin, fmtTime } from '@/lib/model'
 import { reviewV } from '@/lib/logic'
 import { EXERCISES, TK, fmtSet, sessionStats, sessionV, templateToWorkout, workoutById, type TrainingSession, type WorkoutTemplate } from '@/lib/training'
 import { cn } from '@/lib/utils'
 
 type Rec = { kind: 'session'; s: TrainingSession } | { kind: 'legacy'; w: WorkoutLog; g?: GymCheckin }
-const time = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+const time = (iso?: string) => fmtTime(iso) || '—'
 
 function allSessions(): TrainingSession[] {
   return store.keysWithPrefix('session:').map((k) => store.get<TrainingSession>(k)!).filter((s) => s && s.endedAt)

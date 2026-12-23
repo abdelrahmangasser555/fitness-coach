@@ -159,7 +159,7 @@ await check('1. coach verification on meal ed76g8fb3g is NOT overwritten when us
     const d = today()
     await store.put(K.day(d), {
       location: 'home',
-      meals: [{ id: 'ed76g8fb3g', time: '09:00', title: 'Omelette & toast', status: 'pending' }],
+      meals: [{ id: 'ed76g8fb3g', time: `${d}T09:00:00.000Z`, slot: 'breakfast', source: 'home', title: 'Omelette & toast', status: 'pending' }],
       workouts: [],
     })
     await store.sync()
@@ -175,7 +175,9 @@ await check('1. coach verification on meal ed76g8fb3g is NOT overwritten when us
     location: 'home',
     meals: [{
       id: 'ed76g8fb3g',
-      time: '09:00',
+      time: `${todayStr}T09:00:00.000Z`,
+      slot: 'breakfast',
+      source: 'home',
       title: 'Omelette & toast',
       status: 'analysed',
       verified: true,
@@ -200,7 +202,7 @@ await check('1. coach verification on meal ed76g8fb3g is NOT overwritten when us
     const store = globalThis.__fcStore
     await store.update(`day:${d}`, (day) => ({
       ...(day || { meals: [], workouts: [] }),
-      meals: [...(day?.meals || []), { id: 'meal-offline-2', time: '14:00', title: 'Chicken bowl', status: 'pending' }],
+      meals: [...(day?.meals || []), { id: 'meal-offline-2', time: `${d}T14:00:00.000Z`, slot: 'lunch', source: 'home', title: 'Chicken bowl', status: 'pending' }],
     }))
   }, todayStr)
 
@@ -238,8 +240,8 @@ await check('2. offline writes survive cold reload while offline and sync once o
     const store = globalThis.__fcStore
     await store.update(`day:${d}`, (day) => ({
       ...(day || { meals: [], workouts: [] }),
-      meals: [...(day?.meals || []), { id: 'meal-cold-offline', time: '19:30', title: 'Greek yogurt', status: 'pending' }],
-      workouts: [...(day?.workouts || []), { id: 'wk-offline', time: '18:00', title: '20m pushups', done: true }],
+      meals: [...(day?.meals || []), { id: 'meal-cold-offline', time: `${d}T19:30:00.000Z`, slot: 'snack', source: 'home', title: 'Greek yogurt', status: 'pending' }],
+      workouts: [...(day?.workouts || []), { id: 'wk-offline', time: `${d}T18:00:00.000Z`, kind: 'home', title: '20m pushups', minutes: 20, done: ['pushups'] }],
     }))
     await store.put(`body:${d}`, { date: d, photos: [], weightKg: 80.2 })
     await store.put('cmsg:offline-msg-1', { id: 'offline-msg-1', from: 'me', text: 'Logged offline!', at: new Date().toISOString(), kind: 'text' })
@@ -321,11 +323,11 @@ await check('3. two devices editing the same day offline merge both meals cleanl
   const d = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' })
   await ev(A.page, async (t) => {
     const store = globalThis.__fcStore
-    await store.update(`day:${t}`, (day) => ({ ...(day || { meals: [], workouts: [] }), meals: [...(day?.meals || []), { id: 'dev1-meal', time: '20:00', title: 'Dev1 Snack', status: 'pending' }] }))
+    await store.update(`day:${t}`, (day) => ({ ...(day || { meals: [], workouts: [] }), meals: [...(day?.meals || []), { id: 'dev1-meal', time: `${t}T20:00:00.000Z`, slot: 'snack', source: 'home', title: 'Dev1 Snack', status: 'pending' }] }))
   }, d)
   await ev(A2.page, async (t) => {
     const store = globalThis.__fcStore
-    await store.update(`day:${t}`, (day) => ({ ...(day || { meals: [], workouts: [] }), meals: [...(day?.meals || []), { id: 'dev2-meal', time: '20:05', title: 'Dev2 Shake', status: 'pending' }] }))
+    await store.update(`day:${t}`, (day) => ({ ...(day || { meals: [], workouts: [] }), meals: [...(day?.meals || []), { id: 'dev2-meal', time: `${t}T20:05:00.000Z`, slot: 'snack', source: 'home', title: 'Dev2 Shake', status: 'pending' }] }))
   }, d)
 
   await A.ctx.setOffline(false)

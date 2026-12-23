@@ -10,12 +10,12 @@ import { store } from '@/lib/store'
 import { useStoreVersion } from '@/lib/hooks'
 import { go, getDay, money, useRoute, useToday } from '@/lib/app'
 import { locOn } from '@/lib/live'
-import { K, addDays, dow, fmtDate, mealV, type BlobMeta, type BodyDay, type BodyScan, type CoachNote, type DayPlan, type Expense, type LocDay } from '@/lib/model'
+import {K, addDays, dow, fmtDate, mealV, type BlobMeta, type BodyDay, type BodyScan, type CoachNote, type DayPlan, type Expense, type LocDay, fmtTime } from '@/lib/model'
 import { reviewV, snapDayState } from '@/lib/logic'
 import { sessionStats, sessionV, type TrainingSession } from '@/lib/training'
 import { cn } from '@/lib/utils'
 
-const hm = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+const hm = (iso?: string) => fmtTime(iso) || '—'
 const LOC: Record<string, { t: string; fx: FxName; c: string }> = { home: { t: 'Home', fx: 'home', c: 'var(--fuel)' }, office: { t: 'Office', fx: 'office', c: 'var(--train)' }, out: { t: 'Out', fx: 'out', c: 'var(--gold)' } }
 const WD = ['Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'] // Egyptian week
 

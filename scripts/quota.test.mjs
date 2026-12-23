@@ -193,11 +193,13 @@ console.log(`[cron handler] run1=${cron1.reads} reads (refreshed stale share), r
 assert.ok(cron2.reads <= 20, `Expected idle cron run for 2 users <= 20 reads, got ${cron2.reads}`)
 
 // ---------- 3. purgeExpired skips clean threads on subsequent runs ----------
-// Reset expClean and seed a fresh expired message so this check is independent of the current UTC minute.
+// Clear any m_exp left behind when cronHandler ran outside UTC minutes 0..14, reset expClean, and seed one fresh expired message.
+await db.doc('threads/DM_DISAPPEAR/messages/m_exp').delete()
 await db.doc('threads/DM_CLEAN').set({ expClean: false }, { merge: true })
 await putDoc('threads/DM_DISAPPEAR/messages/m_exp2', { id: 'm_exp2', from: CODE1, text: 'Old2', at: OLD_TS, exp: '2026-11-01T11:00:00.000Z' })
 const p1 = await countReads(() => purgeExpired(new Date().toISOString()))
 assert.equal(p1.result.removed, 1, 'Should remove 1 expired message')
+assert.equal((await db.doc('threads/DM_DISAPPEAR/messages/m_live').get()).exists, true, 'Non-expired message must not be deleted')
 assert.equal(p1.result.scanned, 2, 'First purge scans both threads')
 const p2 = await countReads(() => purgeExpired(new Date().toISOString()))
 assert.equal(p2.result.removed, 0)

@@ -12,7 +12,7 @@ import { useKey, useStoreVersion } from '@/lib/hooks'
 import { monthSpend } from '@/screens/More'
 import { getDay, getPlan, updateDay, useDay, useProfile, useRoute, useToday, money, toast, go } from '@/lib/app'
 import { openSheet } from '@/lib/sheets'
-import { K, adaptiveTarget, baseTargets, fmtDate, sumMacros, type Expense, type FoodEntry } from '@/lib/model'
+import { K, adaptiveTarget, baseTargets, fmtDate, fmtTime, sumMacros, type Expense, type FoodEntry } from '@/lib/model'
 import { cn } from '@/lib/utils'
 
 const SRC_FX: Record<string, [FxName, string]> = { home: ['home', 'Home'], mum: ['mum', 'Mum'], outside: ['outside', 'Outside'], groceries: ['groceries', 'Groceries'] }
@@ -67,7 +67,7 @@ export default function Food() {
               <Card onClick={() => setOpen(e)} className="flex items-center gap-3 p-3">
                 {e.photo ? <Thumb id={e.photo} view={{ name: e.title, at: e.time, items: meals.filter((m) => m.photo).map((m) => ({ id: m.photo, name: m.title, at: m.time })) }} className="h-16 w-16 shrink-0 rounded-2xl" /> : <div className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-secondary"><Fx name="food" size={40} /></div>}
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground"><span className="capitalize">{e.slot}</span>·<span>{new Date(e.time).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>·<Src s={e.source} /></div>
+                  <div className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground">{e.slot && <span className="capitalize">{e.slot}</span>}{e.slot && fmtTime(e.time) && '·'}{fmtTime(e.time) && <span>{fmtTime(e.time)}</span>}{(e.slot || fmtTime(e.time)) && e.source && '·'}{e.source && <Src s={e.source} />}</div>
                   <div className="truncate font-semibold">{e.title}</div>
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     <VBadge state={mealV(e)} compact />{e.kcal != null && <Chip tone="move">{e.kcal} kcal{mealV(e) !== 'verified' ? '?' : ''}</Chip>}{e.protein != null && <Chip tone="fuel">{e.protein}g P</Chip>}

@@ -122,6 +122,12 @@ export function addDays(s: string, n: number) { const d = new Date(s + 'T12:00:0
 export function dow(s: string) { return new Date(s + 'T12:00:00Z').getUTCDay() }
 export function weekStart(s: string) { const d = dow(s); return addDays(s, -((d + 1) % 7)) } // week starts Saturday (Egypt)
 export function fmtDate(s: string, o: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }) { return new Date(s + 'T12:00:00Z').toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' }) }
+export function fmtTime(iso?: string | null): string {
+  if (!iso) return ''
+  if (/^\d{1,2}:\d{2}$/.test(iso)) return iso
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+}
 export function nowHM(tz = TZ) { return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()) }
 export function uid() { return Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4) }
 export const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
